@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070D1E" />
+    <title>SAFAR AI — Offline Rejim</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 25%, #0f1d40 0%, #070d1e 68%);
+        color: #f8fafc;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        padding: 24px;
+        overflow: hidden;
+      }
+      @keyframes radarPulse {
+        0% { transform: scale(0.75); opacity: 0.7; }
+        100% { transform: scale(2.15); opacity: 0; }
+      }
+      @keyframes iconFloat {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-9px); }
+      }
+      @keyframes dashFlow {
+        0% { stroke-dashoffset: 24; }
+        100% { stroke-dashoffset: 0; }
+      }
+      .card {
+        max-width: 460px;
+        width: 100%;
+        background: linear-gradient(160deg, rgba(16, 27, 57, 0.92), rgba(7, 13, 30, 0.96));
+        border: 1px solid rgba(0, 168, 150, 0.35);
+        border-radius: 26px;
+        padding: 38px 28px 32px;
+        text-align: center;
+        box-shadow: 0 26px 65px rgba(0, 0, 0, 0.6);
+      }
+      .radar {
+        position: relative;
+        width: 128px;
+        height: 128px;
+        margin: 0 auto 22px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .ring {
+        position: absolute;
+        inset: 14px;
+        border-radius: 50%;
+        border: 2px solid rgba(245, 184, 56, 0.45);
+        animation: radarPulse 2.4s ease-out infinite;
+      }
+      .ring:nth-child(2) {
+        border-color: rgba(0, 168, 150, 0.45);
+        animation-delay: 0.8s;
+      }
+      .ring:nth-child(3) {
+        border-color: rgba(239, 68, 68, 0.35);
+        animation-delay: 1.6s;
+      }
+      .icon-box {
+        position: relative;
+        z-index: 2;
+        width: 74px;
+        height: 74px;
+        border-radius: 22px;
+        background: linear-gradient(135deg, rgba(245, 184, 56, 0.22), rgba(239, 68, 68, 0.22));
+        border: 2px solid rgba(245, 184, 56, 0.55);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        animation: iconFloat 3.2s ease-in-out infinite;
+      }
+      .badge {
+        display: inline-block;
+        padding: 5px 14px;
+        border-radius: 9999px;
+        background: rgba(245, 184, 56, 0.14);
+        border: 1px solid rgba(245, 184, 56, 0.35);
+        color: #fcd34d;
+        font-size: 12px;
+        font-weight: 700;
+        margin-bottom: 14px;
+      }
+      h1 { font-size: 25px; margin: 0 0 10px; }
+      p { color: #94a3b8; font-size: 14px; line-height: 1.65; margin: 0 0 22px; }
+      .track line { animation: dashFlow 1.2s linear infinite; }
+      button {
+        background: linear-gradient(135deg, #00a896, #028090);
+        color: #fff;
+        border: none;
+        border-radius: 12px;
+        padding: 12px 24px;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="radar">
+        <div class="ring"></div>
+        <div class="ring"></div>
+        <div class="ring"></div>
+        <div class="icon-box">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="1" y1="1" x2="23" y2="23"></line>
+            <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+            <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+            <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
+            <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+            <line x1="12" y1="20" x2="12.01" y2="20"></line>
+          </svg>
+        </div>
+      </div>
+      <div class="badge">Internet aloqasi uzilgan</div>
+      <h1>Aloqa vaqtincha yo‘q</h1>
+      <p>
+        Internet ulanishingizni tekshiring. Aloqa tiklanishi bilan ob-havo, valyuta kurslari va poyezd jadvali avtomatik ishlaydi.
+      </p>
+      <svg class="track" width="220" height="18" viewBox="0 0 220 18" fill="none" style="margin-bottom:22px;">
+        <line x1="8" y1="9" x2="212" y2="9" stroke="#00a896" stroke-width="2" stroke-dasharray="6 6" />
+        <circle cx="8" cy="9" r="5" fill="#fbbf24" />
+        <circle cx="212" cy="9" r="5" fill="#475569" />
+      </svg>
+      <br />
+      <button onclick="window.location.reload()">Qayta urinish</button>
+    </div>
+  </body>
+</html>

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using SafarAi.Services.Business;
 
 namespace SafarAi.Api.Controllers;
 
@@ -7,10 +8,17 @@ namespace SafarAi.Api.Controllers;
 [Route("api/[controller]")]
 public class TransportController : ControllerBase
 {
+    private readonly LiveCurrencyService _currencyService;
+
+    public TransportController(LiveCurrencyService currencyService)
+    {
+        _currencyService = currencyService;
+    }
+
     private static readonly HttpClient _httpClient = new()
     {
         BaseAddress = new Uri("https://ticket.elektropoyezd.uz/api/"),
-        Timeout = TimeSpan.FromSeconds(6)
+        Timeout = TimeSpan.FromSeconds(8)
     };
 
     private static DateTime _lastCacheTime = DateTime.MinValue;
@@ -40,15 +48,20 @@ public class TransportController : ControllerBase
         var destination = to?.Trim() ?? "Samarqand";
         var searchDate = string.IsNullOrWhiteSpace(date) ? DateTime.UtcNow.ToString("yyyy-MM-dd") : date;
 
-        var trains = await GenerateLiveTrainListAsync(origin, destination, searchDate);
+        var usdRate = _currencyService.GetCurrentUsdRate().OfficialRate;
+        if (usdRate <= 0) usdRate = 12100m;
+
+        var (trains, elektropoyezdLive, errorMsg) = await GenerateLiveTrainListAsync(origin, destination, searchDate, usdRate);
 
         return Ok(new LiveTrainSearchResponseDto(
             Origin: origin,
             Destination: destination,
             Date: searchDate,
             TotalAvailableTrains: trains.Count,
-            OfficialBookingUrl: "https://ticket.elektropoyezd.uz",
+            OfficialBookingUrl: trains.Any(t => t.TrainType != "ElectricTrain") ? "https://eticket.railway.uz" : "https://ticket.elektropoyezd.uz",
             LastUpdated: DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            ElektropoyezdLive: elektropoyezdLive,
+            ErrorMessage: errorMsg,
             Trains: trains
         ));
     }
@@ -148,16 +161,18 @@ public class TransportController : ControllerBase
         return _cachedRoutesData;
     }
 
-    private static async Task<List<LiveTrainItemDto>> GenerateLiveTrainListAsync(string from, string to, string date)
+    private static async Task<(List<LiveTrainItemDto> Trains, bool ElektropoyezdLive, string? ErrorMessage)> GenerateLiveTrainListAsync(string from, string to, string date, decimal usdRate)
     {
         var list = new List<LiveTrainItemDto>();
         var fromNorm = from.ToLowerInvariant().Trim();
         var toNorm = to.ToLowerInvariant().Trim();
+        bool elektropoyezdLive = false;
+        string? errorMsg = null;
 
         // Same station
         if (fromNorm == toNorm)
         {
-            return list;
+            return (list, true, null);
         }
 
         // 1. LIVE ELEKTROPOYEZD INTEGRATION (ticket.elektropoyezd.uz)
@@ -169,6 +184,7 @@ public class TransportController : ControllerBase
             var elektropoyezdData = await GetElektropoyezdRoutesAsync();
             if (elektropoyezdData.HasValue)
             {
+                elektropoyezdLive = true;
                 foreach (var regionItem in elektropoyezdData.Value.EnumerateArray())
                 {
                     if (!regionItem.TryGetProperty("routes", out var routesArray)) continue;
@@ -226,18 +242,25 @@ public class TransportController : ControllerBase
                                     Amenities: new() { "ticket.elektropoyezd.uz rasmiy reysi", "Elektron chipta", "Konditsioner", "Qulay o'rindiq" },
                                     Seats: new()
                                     {
-                                        new SeatClassDto("Katta (Adult)", adultPrice, Math.Round(adultPrice / 12900m, 2), 48, "Available", "ticket.elektropoyezd.uz rasmiy narxi"),
-                                        new SeatClassDto("Bola (Child - 50%)", childPrice, Math.Round(childPrice / 12900m, 2), 24, "Available", "Bolalar uchun 50% imtiyozli narx")
-                                    }
+                                        new SeatClassDto("Katta (Adult)", adultPrice, Math.Round(adultPrice / usdRate, 2), 0, "LiveRoute", "ticket.elektropoyezd.uz rasmiy tarifi"),
+                                        new SeatClassDto("Bola (Child)", childPrice, Math.Round(childPrice / usdRate, 2), 0, "LiveRoute", "Bolalar uchun rasmiy imtiyozli tarif")
+                                    },
+                                    IsLive: true,
+                                    BookingUrl: "https://ticket.elektropoyezd.uz"
                                 ));
                             }
                         }
                     }
                 }
             }
+            else
+            {
+                errorMsg = "ticket.elektropoyezd.uz jonli API vaqtincha javob bermadi.";
+            }
         }
         catch (Exception ex)
         {
+            errorMsg = $"ticket.elektropoyezd.uz xatosi: {ex.Message}";
             Console.WriteLine($"[TransportController] Live parse error: {ex.Message}");
         }
 
@@ -602,7 +625,7 @@ public class TransportController : ControllerBase
             ));
         }
 
-        return list;
+        return (list, elektropoyezdLive, errorMsg);
     }
 
     private static bool StationMatchesCity(string stationName, string cityName)
@@ -657,6 +680,8 @@ public record LiveTrainSearchResponseDto(
     int TotalAvailableTrains,
     string OfficialBookingUrl,
     string LastUpdated,
+    bool ElektropoyezdLive,
+    string? ErrorMessage,
     List<LiveTrainItemDto> Trains
 );
 
@@ -670,7 +695,9 @@ public record LiveTrainItemDto(
     string Duration,
     string Status,
     List<string> Amenities,
-    List<SeatClassDto> Seats
+    List<SeatClassDto> Seats,
+    bool IsLive = false,
+    string BookingUrl = "https://eticket.railway.uz"
 );
 
 public record SeatClassDto(

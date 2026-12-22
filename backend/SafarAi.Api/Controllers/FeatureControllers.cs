@@ -55,9 +55,20 @@ public class AiController : ControllerBase
     [HttpPost("translate")]
     public async Task<ActionResult<AiTranslationResponseDto>> Translate([FromBody] AiTranslationRequestDto request)
     {
-        var userId = GetUserId();
-        var result = await _translationService.TranslateAsync(request, userId);
-        return Ok(result);
+        try
+        {
+            var userId = GetUserId();
+            var result = await _translationService.TranslateAsync(request, userId);
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return StatusCode(503, new { error = ex.Message });
+        }
     }
 
     [HttpPost("voice")]

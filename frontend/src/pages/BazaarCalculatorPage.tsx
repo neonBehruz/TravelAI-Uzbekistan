@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Coins,
   Calculator,
-  Volume2
+  Volume2,
+  RefreshCw
 } from 'lucide-react';
 import { UzbekFlag } from '../components/UzbekFlag';
 import { useLanguage, LanguageCode } from '../context/LanguageContext';
+import { api } from '../services/api';
+import { speakTextUnified } from '../services/voiceTts';
 
 interface BazaarItem {
   id: string;
@@ -67,14 +70,66 @@ const BAZAAR_ITEMS: BazaarItem[] = [
   }
 ];
 
-const CURRENCIES = [
-  { code: 'USD', name: 'US Dollar', symbol: '$', rateToUzs: 12850 },
-  { code: 'EUR', name: 'Euro', symbol: '€', rateToUzs: 13950 },
-  { code: 'RUB', name: 'Russian Ruble', symbol: '₽', rateToUzs: 140 },
-  { code: 'TRY', name: 'Turkish Lira', symbol: '₺', rateToUzs: 380 },
-  { code: 'CNY', name: 'Chinese Yuan', symbol: '¥', rateToUzs: 1780 },
-  { code: 'GBP', name: 'British Pound', symbol: '£', rateToUzs: 16400 },
-  { code: 'KZT', name: 'Kazakh Tenge', symbol: '₸', rateToUzs: 27 }
+interface CurrencyOption {
+  code: string;
+  name: string;
+  symbol: string;
+  rateToUzs: number;
+  diff?: number;
+  date?: string;
+}
+
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: '$',
+  EUR: '€',
+  RUB: '₽',
+  GBP: '£',
+  JPY: '¥',
+  CNY: '¥',
+  TRY: '₺',
+  KZT: '₸',
+  KRW: '₩',
+  AED: 'د.إ',
+  SAR: '﷼',
+  CHF: 'CHF',
+  CAD: 'CA$',
+  AUD: 'A$',
+  INR: '₹',
+  MYR: 'RM',
+  SGD: 'S$',
+  UAH: '₴',
+  AZN: '₼',
+  GEL: '₾',
+  KGS: 'с',
+  TJS: 'SM',
+  TMT: 'm',
+  PLN: 'zł',
+  SEK: 'kr',
+  NOK: 'kr',
+  DKK: 'kr',
+  CZK: 'Kč',
+  HUF: 'Ft',
+  QAR: 'QR',
+  KWD: 'KD',
+  BHD: 'BD',
+  OMR: 'OMR',
+  EGP: 'E£',
+  ILS: '₪',
+  BRL: 'R$',
+  MXN: 'MX$',
+  ZAR: 'R'
+};
+
+const POPULAR_CODES = ['USD', 'EUR', 'RUB', 'GBP', 'TRY', 'CNY', 'KZT', 'AED', 'JPY', 'KRW'];
+
+const INITIAL_CURRENCIES: CurrencyOption[] = [
+  { code: 'USD', name: 'US Dollar', symbol: '$', rateToUzs: 12071 },
+  { code: 'EUR', name: 'Euro', symbol: '€', rateToUzs: 12923 },
+  { code: 'RUB', name: 'Russian Ruble', symbol: '₽', rateToUzs: 145 },
+  { code: 'TRY', name: 'Turkish Lira', symbol: '₺', rateToUzs: 235 },
+  { code: 'CNY', name: 'Chinese Yuan', symbol: '¥', rateToUzs: 1800 },
+  { code: 'GBP', name: 'British Pound', symbol: '£', rateToUzs: 15438 },
+  { code: 'KZT', name: 'Kazakh Tenge', symbol: '₸', rateToUzs: 26 }
 ];
 
 const BAZAAR_STRINGS: Partial<Record<LanguageCode, {
@@ -270,10 +325,185 @@ export const BazaarCalculatorPage: React.FC = () => {
   const { currentLanguage } = useLanguage();
   const tBazaar = BAZAAR_STRINGS[currentLanguage] || BAZAAR_STRINGS.uz!;
 
-  // Currency state
-  const [selectedCurrency, setSelectedCurrency] = useState(CURRENCIES[0]);
+  // Currency state (all 74 CBU currencies + live 1-second sync clock)
+  const [currencies, setCurrencies] = useState<CurrencyOption[]>(INITIAL_CURRENCIES);
+  const [selectedCurrency, setSelectedCurrency] = useState<CurrencyOption>(INITIAL_CURRENCIES[0]);
+  const [currencySearch, setCurrencySearch] = useState('');
   const [foreignAmount, setForeignAmount] = useState<string>('100');
-  const [uzsAmount, setUzsAmount] = useState<string>((100 * CURRENCIES[0].rateToUzs).toLocaleString('uz-UZ'));
+  const [uzsAmount, setUzsAmount] = useState<string>((100 * INITIAL_CURRENCIES[0].rateToUzs).toLocaleString('uz-UZ'));
+  const [liveUsdInfo, setLiveUsdInfo] = useState<{
+    officialRate: number;
+    bestBuyRate: number;
+    bestSellRate: number;
+    lastCheckedUtc: string;
+    isLive: boolean;
+  }>({
+    officialRate: 12071,
+    bestBuyRate: 12023,
+    bestSellRate: 12119,
+    lastCheckedUtc: new Date().toISOString(),
+    isLive: false
+  });
+  const [liveClock, setLiveClock] = useState<string>(() => new Date().toLocaleTimeString('uz-UZ', { hour12: false }));
+
+  const [currencyError, setCurrencyError] = useState<string | null>(null);
+  const [currencyLoading, setCurrencyLoading] = useState<boolean>(true);
+  const [isCbuLive, setIsCbuLive] = useState<boolean>(false);
+
+  const selectedCodeRef = useRef(selectedCurrency.code);
+  const foreignAmountRef = useRef(foreignAmount);
+  const langRef = useRef(currentLanguage);
+  useEffect(() => { selectedCodeRef.current = selectedCurrency.code; }, [selectedCurrency.code]);
+  useEffect(() => { foreignAmountRef.current = foreignAmount; }, [foreignAmount]);
+  useEffect(() => { langRef.current = currentLanguage; }, [currentLanguage]);
+
+  const applyCurrencyList = (list: CurrencyOption[]) => {
+    // Sort popular currencies first, then alphabetically
+    const sorted = [...list].sort((a, b) => {
+      const ia = POPULAR_CODES.indexOf(a.code);
+      const ib = POPULAR_CODES.indexOf(b.code);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.code.localeCompare(b.code);
+    });
+    setCurrencies(sorted);
+
+    const active = sorted.find((c) => c.code === selectedCodeRef.current) || sorted[0];
+    if (active) {
+      setSelectedCurrency(active);
+      const num = parseFloat(foreignAmountRef.current);
+      if (!isNaN(num)) {
+        setUzsAmount(Math.round(num * active.rateToUzs).toLocaleString('uz-UZ'));
+      }
+    }
+  };
+
+  const syncAllRates = async (silent = false) => {
+    if (!silent) {
+      setCurrencyLoading(true);
+      setCurrencyError(null);
+    }
+
+    const [cbuDirect, usdRes] = await Promise.all([
+      fetch('https://cbu.uz/uz/arkhiv-kursov-valyut/json/', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      api.getLiveUsdRate().catch(() => null)
+    ]);
+
+    if (usdRes && usdRes.officialRate > 0) {
+      setLiveUsdInfo({
+        officialRate: usdRes.officialRate,
+        bestBuyRate: usdRes.bestBuyRate,
+        bestSellRate: usdRes.bestSellRate,
+        lastCheckedUtc: usdRes.lastCheckedUtc,
+        isLive: usdRes.isLive
+      });
+    }
+
+    if (Array.isArray(cbuDirect) && cbuDirect.length > 0) {
+      const lang = langRef.current;
+      const mapped: CurrencyOption[] = cbuDirect
+        .map((item: any) => {
+          const code = String(item.Ccy || '').toUpperCase();
+          const rawRate = parseFloat(String(item.Rate || '0').replace(',', '.'));
+          const nominal = parseFloat(String(item.Nominal || '1').replace(',', '.')) || 1;
+          const unitRate = rawRate / nominal;
+          const diff = parseFloat(String(item.Diff || '0').replace(',', '.')) || 0;
+          const name =
+            lang === 'ru'
+              ? item.CcyNm_RU || item.CcyNm_UZ || code
+              : lang === 'uz'
+                ? item.CcyNm_UZ || item.CcyNm_EN || code
+                : item.CcyNm_EN || item.CcyNm_UZ || code;
+          return {
+            code,
+            name,
+            symbol: CURRENCY_SYMBOLS[code] || code,
+            rateToUzs: unitRate,
+            diff,
+            date: item.Date
+          };
+        })
+        .filter((c) => c.code && c.rateToUzs > 0);
+
+      if (mapped.length > 0) {
+        applyCurrencyList(mapped);
+        setIsCbuLive(true);
+        setCurrencyError(null);
+        if (!silent) setCurrencyLoading(false);
+        return;
+      }
+    }
+
+    // Fallback to backend API if direct CBU feed is unreachable
+    const allRes = await api.getLiveCurrencyRates().catch(() => null);
+    if (allRes && Array.isArray(allRes.rates) && allRes.rates.length > 0) {
+      const mapped: CurrencyOption[] = allRes.rates.map((r: any) => ({
+        code: r.code,
+        name: r.name || r.code,
+        symbol: CURRENCY_SYMBOLS[r.code] || r.code,
+        rateToUzs: r.rate,
+        diff: r.diff,
+        date: r.date
+      }));
+      applyCurrencyList(mapped);
+      setIsCbuLive(Boolean(allRes.isLive));
+      if (!allRes.isLive && allRes.errorMessage) {
+        setCurrencyError(allRes.errorMessage);
+      }
+    } else if (!usdRes || !usdRes.isLive) {
+      setCurrencyError("Markaziy bank kurslari vaqtincha mavjud emas.");
+    }
+    if (!silent) setCurrencyLoading(false);
+  };
+
+  useEffect(() => {
+    let inFlight = false;
+    let isMounted = true;
+
+    const runSync = async (silent: boolean) => {
+      if (inFlight || !isMounted) return;
+      inFlight = true;
+      try {
+        await syncAllRates(silent);
+      } finally {
+        inFlight = false;
+        if (isMounted) {
+          setLiveClock(new Date().toLocaleTimeString('uz-UZ', { hour12: false }));
+        }
+      }
+    };
+
+    void runSync(false);
+
+    // Automatically refresh live currency rates every 1 second without clicking (guarded against overlapping requests)
+    const secondTimer = window.setInterval(() => {
+      if (!isMounted) return;
+      setLiveClock(new Date().toLocaleTimeString('uz-UZ', { hour12: false }));
+      void runSync(true);
+    }, 1000);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(secondTimer);
+    };
+  }, []);
+
+  const filteredCurrencies = currencies.filter((c) => {
+    const q = currencySearch.trim().toLowerCase();
+    if (!q) return true;
+    return c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q);
+  });
+
+  const handleSelectCurrencyOption = (c: CurrencyOption) => {
+    setSelectedCurrency(c);
+    const num = parseFloat(foreignAmount);
+    if (!isNaN(num)) {
+      setUzsAmount(Math.round(num * c.rateToUzs).toLocaleString('uz-UZ'));
+    }
+  };
 
   const handleForeignChange = (val: string) => {
     setForeignAmount(val);
@@ -297,12 +527,7 @@ export const BazaarCalculatorPage: React.FC = () => {
   };
 
   const speakPhrase = (text: string) => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 0.9;
-      window.speechSynthesis.speak(utterance);
-    }
+    void speakTextUnified(text, 'uz');
   };
 
   return (
@@ -330,32 +555,103 @@ export const BazaarCalculatorPage: React.FC = () => {
 
       {/* 1. Live Currency Converter */}
       <div className="glass-panel" style={{ padding: '24px', borderRadius: 'var(--radius-lg)' }}>
-        <h2 style={{ fontSize: '18px', color: '#fff', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Calculator size={18} color="var(--accent-gold)" /> {tBazaar.converterTitle}
-        </h2>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
+          <h2 style={{ fontSize: '18px', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+            <Calculator size={18} color="var(--accent-gold)" /> {tBazaar.converterTitle}
+          </h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '12px' }}>
+            <button
+              onClick={() => void syncAllRates(false)}
+              disabled={currencyLoading}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '4px 10px', borderRadius: '9999px',
+                background: currencyError ? 'rgba(239, 68, 68, 0.15)' : isCbuLive ? 'rgba(0, 168, 150, 0.15)' : 'rgba(212, 175, 55, 0.15)',
+                border: `1px solid ${currencyError ? 'rgba(239, 68, 68, 0.4)' : isCbuLive ? 'rgba(0, 168, 150, 0.4)' : 'rgba(212, 175, 55, 0.4)'}`,
+                color: currencyError ? '#FCA5A5' : isCbuLive ? 'var(--text-turquoise)' : 'var(--accent-gold)',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+              title="Kurslarni hozir yangilash"
+            >
+              <RefreshCw size={12} />
+              {currencyLoading
+                ? 'Yuklanmoqda...'
+                : currencyError
+                  ? 'Xatolik • Qayta urinish'
+                  : `cbu.uz • Jonli (${currencies.length} valyuta) • ${liveClock}`}
+            </button>
+            <span style={{ color: 'var(--text-secondary)' }}>
+              Sotib olish: <strong style={{ color: '#fff' }}>{liveUsdInfo.bestBuyRate.toLocaleString('uz-UZ')}</strong> | Sotish: <strong style={{ color: '#fff' }}>{liveUsdInfo.bestSellRate.toLocaleString('uz-UZ')}</strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Quick-select popular currencies */}
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
+          {currencies
+            .filter((c) => POPULAR_CODES.includes(c.code))
+            .map((c) => {
+              const isActive = c.code === selectedCurrency.code;
+              return (
+                <button
+                  key={c.code}
+                  type="button"
+                  onClick={() => handleSelectCurrencyOption(c)}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '8px',
+                    background: isActive ? 'rgba(212, 175, 55, 0.22)' : 'rgba(255,255,255,0.03)',
+                    border: isActive ? '1px solid var(--accent-gold)' : '1px solid var(--border-subtle)',
+                    color: isActive ? '#fff' : 'var(--text-secondary)',
+                    fontSize: '11.5px',
+                    fontWeight: isActive ? 800 : 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {c.code} ({c.symbol}) • {Math.round(c.rateToUzs).toLocaleString('uz-UZ')}
+                </button>
+              );
+            })}
+        </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', alignItems: 'center' }}>
           {/* Foreign Input */}
           <div style={{ background: 'rgba(255, 255, 255, 0.04)', padding: '16px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
               <label style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 600 }}>{tBazaar.foreignCurrency}</label>
               <select
                 value={selectedCurrency.code}
                 onChange={(e) => {
-                  const c = CURRENCIES.find(x => x.code === e.target.value) || CURRENCIES[0];
-                  setSelectedCurrency(c);
-                  const num = parseFloat(foreignAmount);
-                  if (!isNaN(num)) {
-                    setUzsAmount(Math.round(num * c.rateToUzs).toLocaleString('uz-UZ'));
-                  }
+                  const c = currencies.find((x) => x.code === e.target.value) || currencies[0];
+                  handleSelectCurrencyOption(c);
                 }}
-                style={{ background: '#0D1630', border: '1px solid var(--border-subtle)', color: 'var(--accent-gold)', borderRadius: '6px', padding: '2px 8px', fontSize: '12px', fontWeight: 700 }}
+                style={{ background: '#0D1630', border: '1px solid var(--border-subtle)', color: 'var(--accent-gold)', borderRadius: '6px', padding: '4px 8px', fontSize: '12px', fontWeight: 700, maxWidth: '240px' }}
               >
-                {CURRENCIES.map(c => (
-                  <option key={c.code} value={c.code}>{c.code} ({c.symbol})</option>
+                {filteredCurrencies.map((c) => (
+                  <option key={c.code} value={c.code} style={{ background: '#0D1630', color: '#fff' }}>
+                    {c.code} — {c.name} ({c.symbol})
+                  </option>
                 ))}
               </select>
             </div>
+            <input
+              type="text"
+              placeholder="Valyuta qidirish (masalan: AED, JPY, CHF)..."
+              value={currencySearch}
+              onChange={(e) => setCurrencySearch(e.target.value)}
+              style={{
+                width: '100%',
+                marginBottom: '10px',
+                padding: '6px 10px',
+                borderRadius: '8px',
+                background: 'rgba(7, 13, 30, 0.65)',
+                border: '1px solid rgba(255,255,255,0.08)',
+                color: '#fff',
+                fontSize: '11.5px',
+                outline: 'none'
+              }}
+            />
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ fontSize: '20px', fontWeight: 800, color: 'var(--accent-gold)' }}>{selectedCurrency.symbol}</span>
               <input
@@ -365,8 +661,13 @@ export const BazaarCalculatorPage: React.FC = () => {
                 style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '24px', fontWeight: 800, width: '100%', outline: 'none' }}
               />
             </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              1 {selectedCurrency.code} = {selectedCurrency.rateToUzs.toLocaleString('uz-UZ')} UZS
+            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
+              <span>1 {selectedCurrency.code} = {selectedCurrency.rateToUzs.toLocaleString('uz-UZ', { maximumFractionDigits: 2 })} UZS</span>
+              {selectedCurrency.diff !== undefined && selectedCurrency.diff !== 0 && (
+                <span style={{ color: selectedCurrency.diff > 0 ? '#34d399' : '#f87171', fontWeight: 700 }}>
+                  {selectedCurrency.diff > 0 ? '▲' : '▼'} {Math.abs(selectedCurrency.diff).toFixed(2)}
+                </span>
+              )}
             </div>
           </div>
 
@@ -393,44 +694,6 @@ export const BazaarCalculatorPage: React.FC = () => {
       </div>
 
 
-      {/* 3. Essential Uzbek Bazaar Phrases with Audio */}
-      <div>
-        <h2 style={{ fontSize: '18px', color: '#fff', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Volume2 size={18} color="var(--accent-turquoise)" /> {tBazaar.bargainingPhrases}
-        </h2>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
-          {[
-            { uz: "Qanchaga berasiz, aka?", en: "What's your best price, brother?", phonetic: "Qan-cha-ga be-ra-siz, a-ka?" },
-            { uz: "Biroz tushirib bering!", en: "Please give me a small discount!", phonetic: "Bi-roz tu-shi-rib be-ring!" },
-            { uz: "Uchtasini olsam, qancha qilib berasiz?", en: "If I buy three, what's the discount?", phonetic: "Uch-ta-si-ni ol-sam, qan-cha qi-lib be-ra-siz?" },
-            { uz: "Bu haqiqiy ipakmi / qo'l mehnati mi?", en: "Is this genuine silk / handmade?", phonetic: "Bu ha-qi-qiy ipak-mi?" },
-            { uz: "Rahmat, juda chiroyli ekan!", en: "Thank you, it is very beautiful!", phonetic: "Rakh-mat, ju-da chi-roy-li e-kan!" },
-            { uz: "Karta bilan to'lasam bo'ladimi?", en: "Can I pay by card (Uzcard/Humo/Visa)?", phonetic: "Kar-ta bi-lan to'la-sam bo'la-di-mi?" }
-          ].map((phrase, i) => (
-            <div
-              key={i}
-              className="glass-panel"
-              style={{ padding: '14px 16px', borderRadius: 'var(--radius-md)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}
-            >
-              <div>
-                <div style={{ fontSize: '14px', fontWeight: 800, color: '#fff' }}>"{phrase.uz}"</div>
-                <div style={{ fontSize: '11.5px', color: 'var(--text-turquoise)', marginTop: '2px' }}>Talaffuz: {phrase.phonetic}</div>
-                <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '2px' }}>{phrase.en}</div>
-              </div>
-
-              <button
-                onClick={() => speakPhrase(phrase.uz)}
-                className="btn-secondary"
-                style={{ width: '34px', height: '34px', padding: 0, borderRadius: '50%', flexShrink: 0 }}
-                title="Ovoz chiqarib eshitish"
-              >
-                <Volume2 size={15} />
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
     </div>
   );
 };

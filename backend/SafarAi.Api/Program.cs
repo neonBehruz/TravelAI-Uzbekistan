@@ -1,5 +1,7 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -14,13 +16,43 @@ using SafarAi.Services.Hubs;
 using SafarAi.Services.Map;
 using SafarAi.Services.Storage;
 
+LoadDotEnv();
+
 var builder = WebApplication.CreateBuilder(args);
+
+static void LoadDotEnv()
+{
+    var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
+    while (dir != null)
+    {
+        var envPath = Path.Combine(dir.FullName, ".env");
+        if (File.Exists(envPath))
+        {
+            foreach (var rawLine in File.ReadAllLines(envPath))
+            {
+                var line = rawLine.Trim();
+                if (string.IsNullOrEmpty(line) || line.StartsWith('#')) continue;
+                var idx = line.IndexOf('=');
+                if (idx <= 0) continue;
+                var key = line[..idx].Trim();
+                var val = line[(idx + 1)..].Trim().Trim('"');
+                if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key)))
+                {
+                    Environment.SetEnvironmentVariable(key, val);
+                }
+            }
+            break;
+        }
+        dir = dir.Parent;
+    }
+}
 
 // 1. Add Services to the container
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSignalR();
 builder.Services.AddDistributedMemoryCache();
+builder.Services.AddHealthChecks();
 
 // 2. Swagger Configuration
 builder.Services.AddSwaggerGen(c =>
@@ -121,22 +153,68 @@ builder.Services.AddScoped<IStorageService, StorageService>();
 builder.Services.AddSingleton<ICacheService, RedisCacheService>();
 builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>();
 builder.Services.AddSingleton<ISignalRNotificationService, SignalRNotificationService>();
+builder.Services.AddSingleton<LiveCurrencyService>();
+builder.Services.AddSingleton<LiveNewsService>();
 
 // Hosted Background Services
 builder.Services.AddHostedService<QueuedHostedService>();
 builder.Services.AddHostedService<ScheduledMaintenanceService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<LiveCurrencyService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<LiveNewsService>());
 
 var app = builder.Build();
 
-// 7. Seed Database
+// 7. Migrate & Seed Database
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
     var logger = services.GetRequiredService<ILogger<Program>>();
     var context = services.GetRequiredService<ApplicationDbContext>();
+    if (usePostgres)
+    {
+        try
+        {
+            var pending = await context.Database.GetPendingMigrationsAsync();
+            if (pending.Any())
+            {
+                await context.Database.MigrateAsync();
+            }
+            else
+            {
+                await context.Database.EnsureCreatedAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "PostgreSQL migration check failed; ensuring schema exists.");
+            await context.Database.EnsureCreatedAsync();
+        }
+    }
     await DbInitializer.SeedAsync(context);
     logger.LogInformation("Database initialized and seeded successfully (Provider: {Provider}).", usePostgres ? "PostgreSQL" : "InMemory");
 }
+
+// 8. Global Exception Handler
+app.UseExceptionHandler(errorApp =>
+{
+    errorApp.Run(async context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        context.Response.ContentType = "application/json";
+        var feature = context.Features.Get<IExceptionHandlerFeature>();
+        var logger = context.RequestServices.GetRequiredService<ILogger<Program>>();
+        if (feature?.Error != null)
+        {
+            logger.LogError(feature.Error, "Unhandled API exception on {Path}", context.Request.Path);
+        }
+        var payload = JsonSerializer.Serialize(new
+        {
+            error = "Ichki server xatoligi yuz berdi. Iltimos, qayta urinib ko'ring.",
+            statusCode = 500
+        });
+        await context.Response.WriteAsync(payload);
+    });
+});
 
 // 8. Configure HTTP Pipeline
 if (app.Environment.IsDevelopment() || true)
@@ -156,6 +234,13 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<SafarHub>("/hubs/safar");
+app.MapHealthChecks("/health");
+app.MapGet("/api/health", () => Results.Ok(new
+{
+    status = "Healthy",
+    database = usePostgres ? "PostgreSQL" : "InMemory",
+    utcTime = DateTime.UtcNow
+}));
 
 app.Run();
 

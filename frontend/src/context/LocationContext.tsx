@@ -45,20 +45,20 @@ export interface CityWeatherInfo {
 }
 
 export const CITY_WEATHER_DATA: Record<string, CityWeatherInfo> = {
-  Fergana: { tempC: 30, condition: 'Musaffo quyoshli', humidity: 26, windKmH: 8 },
-  Tashkent: { tempC: 30, condition: 'Ochiq quyoshli', humidity: 28, windKmH: 10 },
-  Samarkand: { tempC: 29, condition: 'Mayin shabada', humidity: 24, windKmH: 12 },
-  Bukhara: { tempC: 32, condition: 'Iliq va ochiq', humidity: 18, windKmH: 14 },
-  Khiva: { tempC: 31, condition: 'Musaffo osmon', humidity: 20, windKmH: 11 },
-  Andijan: { tempC: 30, condition: 'Quyoshli', humidity: 29, windKmH: 7 },
-  Namangan: { tempC: 29, condition: 'Ochiq havo', humidity: 27, windKmH: 9 },
-  Syrdarya: { tempC: 31, condition: 'Daryo shabadasi', humidity: 22, windKmH: 13 },
-  Jizzakh: { tempC: 27, condition: "Tog' oldi havosi", humidity: 30, windKmH: 15 },
-  Kashkadarya: { tempC: 33, condition: 'Issiq quyoshli', humidity: 19, windKmH: 10 },
-  Surkhandarya: { tempC: 34, condition: 'Issiq va ochiq', humidity: 16, windKmH: 12 },
-  Navoiy: { tempC: 31, condition: 'Ochiq osmon', humidity: 17, windKmH: 16 },
-  Karakalpakstan: { tempC: 29, condition: "O'rtacha shamol", humidity: 21, windKmH: 18 },
-  'Tashkent Region': { tempC: 26, condition: "Tog' archazori", humidity: 35, windKmH: 11 }
+  Fergana: { tempC: 11, condition: 'Bulutli', humidity: 65, windKmH: 6 },
+  Tashkent: { tempC: 11, condition: 'Bulutli', humidity: 68, windKmH: 8 },
+  Samarkand: { tempC: 10, condition: 'Bulutli', humidity: 72, windKmH: 5 },
+  Bukhara: { tempC: 12, condition: 'Biroz bulutli', humidity: 60, windKmH: 9 },
+  Khiva: { tempC: 10, condition: 'Biroz bulutli', humidity: 62, windKmH: 10 },
+  Andijan: { tempC: 11, condition: 'Bulutli', humidity: 67, windKmH: 6 },
+  Namangan: { tempC: 11, condition: 'Bulutli', humidity: 66, windKmH: 7 },
+  Syrdarya: { tempC: 12, condition: 'Bulutli', humidity: 65, windKmH: 7 },
+  Jizzakh: { tempC: 10, condition: 'Bulutli', humidity: 68, windKmH: 8 },
+  Kashkadarya: { tempC: 12, condition: 'Biroz bulutli', humidity: 58, windKmH: 7 },
+  Surkhandarya: { tempC: 14, condition: 'Biroz bulutli', humidity: 54, windKmH: 8 },
+  Navoiy: { tempC: 11, condition: 'Bulutli', humidity: 61, windKmH: 9 },
+  Karakalpakstan: { tempC: 7, condition: 'Biroz bulutli', humidity: 64, windKmH: 12 },
+  'Tashkent Region': { tempC: 8, condition: 'Bulutli', humidity: 70, windKmH: 9 }
 };
 
 // Haversine distance in km

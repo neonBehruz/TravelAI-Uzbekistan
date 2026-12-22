@@ -18,7 +18,9 @@ import {
   Train,
   ChevronDown,
   Globe,
-  Languages
+  Languages,
+  X,
+  Key
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { LanguageCode } from '../i18n/translations';
@@ -160,23 +162,33 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
     return (saved as LanguageCode) || currentLanguage || 'uz';
   });
 
-  const [persona, setPersona] = useState<'guide' | 'historian' | 'local'>('guide');
+  const [persona, setPersona] = useState<'guide'>('guide');
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [aiEngine, setAiEngine] = useState<'gemini' | 'chatgpt' | 'safar'>(() => {
+    return (localStorage.getItem('safar_ai_engine') as any) || 'gemini';
+  });
+  const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const [geminiApiKeyInput, setGeminiApiKeyInput] = useState(() => localStorage.getItem('safar_gemini_api_key') || '');
+  const [apiKeySavedNotice, setApiKeySavedNotice] = useState(false);
 
   const [sessions, setSessions] = useState<ChatSession[]>(() => {
+    let savedSessions: ChatSession[] = [];
     const saved = localStorage.getItem('safar_ai_chat_sessions');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.map((s: ChatSession) => ({
-            ...s,
-            messages: (s.messages || []).map((m) => ({
-              ...m,
-              text: (m.text || '')
-                .replace(/###\s*🌟\s*\*\*([^*]+)\*\*/g, '🌟 $1')
-                .replace(/###\s*/g, '')
-            }))
-          }));
+          savedSessions = parsed
+            .filter((s: ChatSession) => s.id !== 'session-fresh')
+            .map((s: ChatSession) => ({
+              ...s,
+              messages: (s.messages || []).map((m) => ({
+                ...m,
+                text: (m.text || '')
+                  .replace(/###\s*🌟\s*\*\*([^*]+)\*\*/g, '🌟 $1')
+                  .replace(/###\s*/g, '')
+              }))
+            }));
         }
       } catch (e) {
         console.warn('Failed to parse chat sessions', e);
@@ -184,25 +196,24 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
     }
     const initialLang = (localStorage.getItem('safar_ai_chat_language') as LanguageCode) || currentLanguage || 'uz';
     const greeting = GREETINGS[initialLang] || GREETINGS.uz!;
-    return [
-      {
-        id: 'session-1',
-        title: initialLang === 'uz' ? 'Samarqand & Ipak Yo‘li Sayohati' : 'Silk Road Journey',
-        updatedAt: Date.now(),
-        messages: [
-          {
-            id: 'init-1',
-            role: 'assistant',
-            text: greeting.text(location.city),
-            time: 'Just now',
-            suggestedFollowUps: greeting.suggestions(location.city)
-          }
-        ]
-      }
-    ];
+    const freshSession: ChatSession = {
+      id: 'session-fresh',
+      title: initialLang === 'uz' ? 'Yangi suhbat' : initialLang === 'ru' ? 'Новый чат' : 'New conversation',
+      updatedAt: Date.now(),
+      messages: [
+        {
+          id: 'welcome-fresh',
+          role: 'assistant',
+          text: greeting.text(location.city),
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          suggestedFollowUps: greeting.suggestions(location.city)
+        }
+      ]
+    };
+    return [freshSession, ...savedSessions];
   });
 
-  const [currentSessionId, setCurrentSessionId] = useState<string>(() => sessions[0]?.id || 'session-1');
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>('session-fresh');
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
@@ -215,7 +226,8 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
   const currentSession = currentSessionId ? sessions.find((s) => s.id === currentSessionId) : undefined;
 
   useEffect(() => {
-    localStorage.setItem('safar_ai_chat_sessions', JSON.stringify(sessions));
+    const toSave = sessions.filter((s) => s.messages && s.messages.some((m) => m.role === 'user'));
+    localStorage.setItem('safar_ai_chat_sessions', JSON.stringify(toSave));
   }, [sessions]);
 
   const scrollToBottom = () => {
@@ -257,22 +269,25 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
 
   const handleCreateNewChat = () => {
     const greeting = GREETINGS[chatLanguage] || GREETINGS.uz!;
+    const newSessionId = 'session-' + Date.now();
     const newSession: ChatSession = {
-      id: 'session-' + Date.now(),
-      title: chatLanguage === 'uz' ? 'Yangi Suhbat' : chatLanguage === 'ru' ? 'Новый Чат' : 'New Conversation',
+      id: newSessionId,
+      title: chatLanguage === 'uz' ? 'Yangi suhbat' : chatLanguage === 'ru' ? 'Новый чат' : 'New conversation',
       updatedAt: Date.now(),
       messages: [
         {
-          id: 'msg-' + Date.now(),
+          id: 'welcome-' + Date.now(),
           role: 'assistant',
           text: greeting.text(location.city),
-          time: 'Just now',
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           suggestedFollowUps: greeting.suggestions(location.city)
         }
       ]
     };
+
     setSessions((prev) => [newSession, ...prev]);
-    setCurrentSessionId(newSession.id);
+    setCurrentSessionId(newSessionId);
+    setInputText('');
   };
 
   const handleDeleteSession = (sessionId: string, e: React.MouseEvent) => {
@@ -285,11 +300,11 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
   };
 
   const handleSendMessage = async (textToSend?: string) => {
-    const query = textToSend || inputText;
-    if (!query.trim() || loading) return;
+    const query = (textToSend || inputText).trim();
+    if (!query || loading) return;
 
-    let targetSessionId = currentSessionId;
-    let baseMessages: Message[] = [];
+    if (!textToSend) setInputText('');
+    setLoading(true);
 
     const userMsg: Message = {
       id: 'user-' + Date.now(),
@@ -297,6 +312,9 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
       text: query,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
+
+    let targetSessionId = currentSessionId;
+    let baseMessages: Message[] = [];
 
     if (!currentSession) {
       const greeting = GREETINGS[chatLanguage] || GREETINGS.uz!;
@@ -314,27 +332,28 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
         updatedAt: Date.now(),
         messages: [initialAssistantGreeting, userMsg]
       };
+      baseMessages = [initialAssistantGreeting, userMsg];
+      targetSessionId = newSessionId;
       setSessions((prev) => [newSession, ...prev]);
       setCurrentSessionId(newSessionId);
-      targetSessionId = newSessionId;
-      baseMessages = [initialAssistantGreeting, userMsg];
     } else {
-      const updatedMessages = [...currentSession.messages, userMsg];
+      baseMessages = [...currentSession.messages, userMsg];
       const hasUserMessages = currentSession.messages.some((m) => m.role === 'user');
       const newTitle = !hasUserMessages ? (query.length > 28 ? query.slice(0, 25) + '…' : query) : currentSession.title;
+      const permId = currentSession.id === 'session-fresh' ? 'session-' + Date.now() : currentSession.id;
+      targetSessionId = permId;
+      if (permId !== currentSession.id) {
+        setCurrentSessionId(permId);
+      }
 
       setSessions((prev) =>
         prev.map((s) =>
-          s.id === currentSessionId
-            ? { ...s, title: newTitle, messages: updatedMessages, updatedAt: Date.now() }
+          s.id === currentSession.id
+            ? { ...s, id: permId, title: newTitle, messages: baseMessages, updatedAt: Date.now() }
             : s
         )
       );
-      baseMessages = updatedMessages;
     }
-
-    if (!textToSend) setInputText('');
-    setLoading(true);
 
     try {
       const historyDto = baseMessages.map((m) => ({ role: m.role, content: m.text }));
@@ -343,20 +362,20 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
         chatLanguage,
         location.city,
         persona,
-        historyDto
+        historyDto,
+        aiEngine
       );
 
       const aiMsgId = 'ai-' + Date.now();
-      const aiFullText = res.reply;
+      const aiFullText = res?.reply || (chatLanguage === 'uz' ? "Assalomu alaykum! Safar AI yordam berishga tayyor." : "Hello! Safar AI is ready to help.");
 
-      // Real-time typewriter effect
       setStreamingMessageId(aiMsgId);
       const aiPlaceholder: Message = {
         id: aiMsgId,
         role: 'assistant',
         text: '',
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        suggestedFollowUps: res.suggestedFollowUps
+        suggestedFollowUps: res?.suggestedFollowUps || []
       };
 
       setSessions((prev) =>
@@ -368,7 +387,7 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
       );
 
       let charIdx = 0;
-      const stepSize = Math.max(2, Math.floor(aiFullText.length / 40));
+      const stepSize = Math.max(3, Math.floor(aiFullText.length / 25));
       const interval = setInterval(() => {
         charIdx += stepSize;
         if (charIdx >= aiFullText.length) {
@@ -379,7 +398,14 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
               s.id === targetSessionId
                 ? {
                     ...s,
-                    messages: s.messages.map((m) => (m.id === aiMsgId ? { ...m, text: aiFullText } : m))
+                    messages: [
+                      ...baseMessages,
+                      {
+                        ...aiPlaceholder,
+                        text: aiFullText
+                      }
+                    ],
+                    updatedAt: Date.now()
                   }
                 : s
             )
@@ -391,15 +417,36 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
               s.id === targetSessionId
                 ? {
                     ...s,
-                    messages: s.messages.map((m) => (m.id === aiMsgId ? { ...m, text: currentChunk } : m))
+                    messages: [
+                      ...baseMessages,
+                      {
+                        ...aiPlaceholder,
+                        text: currentChunk
+                      }
+                    ]
                   }
                 : s
             )
           );
         }
-      }, 25);
-    } catch (err) {
+      }, 20);
+    } catch (err: any) {
       console.error('Chat error:', err);
+      const errDetail = err?.message || "AI xizmati bilan aloqa uzildi.";
+      const fallbackMsg: Message = {
+        id: 'ai-err-' + Date.now(),
+        role: 'assistant',
+        text: `⚠️ **Xatolik:** ${errDetail}\n\nIltimos, bir ozdan so'ng qayta urinib ko'ring.`,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        suggestedFollowUps: [query]
+      };
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.id === targetSessionId
+            ? { ...s, messages: [...baseMessages, fallbackMsg], updatedAt: Date.now() }
+            : s
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -536,207 +583,268 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
     }
   ];
 
-  return (
-    <div style={{
-      maxWidth: '1200px',
-      margin: '0 auto',
-      height: 'calc(100vh - 130px)',
-      display: 'grid',
-      gridTemplateColumns: '260px 1fr',
-      gap: '16px'
-    }}>
-      {/* ChatGPT Style History Sidebar */}
-      <div className="glass-panel" style={{
-        borderRadius: 'var(--radius-xl)',
-        padding: '16px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '12px',
-        overflow: 'hidden'
-      }}>
-        {/* NEW CHAT BUTTON (FIXED DOUBLE PLUS) */}
-        <button
-          onClick={handleCreateNewChat}
-          className="btn-primary"
+
+  const renderSidebarContent = (isMobile = false) => (
+    <>
+      {/* NEW CHAT BUTTON */}
+      <button
+        onClick={() => {
+          handleCreateNewChat();
+          if (isMobile) setIsHistoryOpen(false);
+        }}
+        className="btn-primary"
+        style={{
+          width: '100%',
+          justifyContent: 'center',
+          padding: '10px 14px',
+          fontSize: '13px',
+          gap: '8px'
+        }}
+      >
+        <Plus size={16} />
+        <span>{chatLanguage === 'uz' ? 'Yangi Suhbat' : chatLanguage === 'ru' ? 'Новый Чат' : chatLanguage === 'tr' ? 'Yeni Sohbet' : 'New Chat'}</span>
+      </button>
+
+      {/* AI ENGINE SELECTOR (GEMINI AI DEFAULT) */}
+      <div style={{ background: 'rgba(255,255,255,0.03)', padding: '10px', borderRadius: '12px', border: '1px solid rgba(155, 114, 207, 0.25)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+          <span style={{ fontSize: '11px', color: '#D8B4FE', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <Sparkles size={12} color="#C084FC" />
+            AI Dvigateli:
+          </span>
+          <button
+            onClick={() => setShowApiKeyModal(true)}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--accent-turquoise)',
+              fontSize: '11px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '2px 4px'
+            }}
+            title="Gemini API Kalitini sozlash"
+          >
+            <Key size={11} />
+            <span>{localStorage.getItem('safar_gemini_api_key') ? 'Key: Faol' : 'Kalit kiritish'}</span>
+          </button>
+        </div>
+        <select
+          value={aiEngine}
+          onChange={(e) => {
+            const val = e.target.value as any;
+            setAiEngine(val);
+            localStorage.setItem('safar_ai_engine', val);
+          }}
           style={{
             width: '100%',
-            justifyContent: 'center',
-            padding: '10px 14px',
-            fontSize: '13px',
-            gap: '8px'
+            padding: '7px 8px',
+            borderRadius: '8px',
+            background: 'rgba(7, 13, 30, 0.95)',
+            border: '1px solid rgba(155, 114, 207, 0.4)',
+            color: '#fff',
+            fontSize: '12px',
+            fontWeight: 700,
+            outline: 'none',
+            cursor: 'pointer'
           }}
         >
-          <Plus size={16} />
-          <span>{chatLanguage === 'uz' ? 'Yangi Suhbat' : chatLanguage === 'ru' ? 'Новый Чат' : chatLanguage === 'tr' ? 'Yeni Sohbet' : 'New Chat'}</span>
-        </button>
+          <option value="gemini">✨ Google Gemini 2.5 (Tavsiya)</option>
+          <option value="chatgpt">🤖 OpenAI ChatGPT 4.0</option>
+          <option value="safar">🏛️ Safar AI Core RAG Engine</option>
+        </select>
+      </div>
 
-        <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: '6px' }}>
-          {chatLanguage === 'uz' ? 'Oxirgi Suhbatlar' : chatLanguage === 'ru' ? 'История Бесед' : chatLanguage === 'tr' ? 'Son Sohbetler' : 'Recent Conversations'}
-        </div>
+      <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: '4px' }}>
+        {chatLanguage === 'uz' ? 'Oxirgi Suhbatlar' : chatLanguage === 'ru' ? 'История Бесед' : chatLanguage === 'tr' ? 'Son Sohbetler' : 'Recent Conversations'}
+      </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '2px' }}>
-          {sessions.length === 0 && (
-            <div style={{ textAlign: 'center', padding: '24px 10px', color: 'var(--text-muted)', fontSize: '12px' }}>
-              {chatLanguage === 'uz' ? "Suhbatlar tarixi bo'sh" : chatLanguage === 'ru' ? 'История бесед пуста' : 'No chats yet'}
-            </div>
-          )}
-          {sessions.map((s) => {
-            const isSelected = s.id === currentSessionId;
-            return (
-              <div
-                key={s.id}
-                onClick={() => setCurrentSessionId(s.id)}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '10px',
-                  background: isSelected ? 'rgba(0, 168, 150, 0.18)' : 'rgba(255,255,255,0.02)',
-                  border: isSelected ? '1px solid var(--accent-turquoise)' : '1px solid transparent',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                  transition: 'all 0.2s ease'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
-                  <MessageSquare size={14} color={isSelected ? 'var(--accent-turquoise)' : 'var(--text-secondary)'} />
-                  <span style={{
-                    fontSize: '12px',
-                    color: isSelected ? '#fff' : 'var(--text-secondary)',
-                    fontWeight: isSelected ? 700 : 400,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis'
-                  }}>
-                    {s.title}
-                  </span>
-                </div>
-
-                <button
-                  onClick={(e) => handleDeleteSession(s.id, e)}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    padding: '2px',
-                    opacity: isSelected ? 0.8 : 0.3
-                  }}
-                  title="O'chirish"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Persona Selector */}
-        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '12px' }}>
-          <div style={{ fontSize: '11px', color: 'var(--text-gold)', fontWeight: 700, marginBottom: '6px' }}>
-            {chatLanguage === 'uz' ? 'AI Shaxsi (Persona Mode)' : chatLanguage === 'ru' ? 'Режим ИИ-Гида' : 'AI Persona Mode'}
+      <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '2px' }}>
+        {sessions.length === 0 && (
+          <div style={{ textAlign: 'center', padding: '24px 10px', color: 'var(--text-muted)', fontSize: '12px' }}>
+            {chatLanguage === 'uz' ? "Suhbatlar tarixi bo'sh" : chatLanguage === 'ru' ? 'История бесед пуста' : 'No chats yet'}
           </div>
-          <select
-            value={persona}
-            onChange={(e) => setPersona(e.target.value as any)}
-            style={{
-              width: '100%',
-              padding: '8px',
-              borderRadius: '8px',
-              background: 'rgba(7, 13, 30, 0.8)',
-              border: '1px solid var(--border-subtle)',
-              color: '#fff',
-              fontSize: '12px',
-              outline: 'none'
-            }}
-          >
-            <option value="guide">🤖 Safar AI (Aqlli Tur Gid)</option>
-            <option value="historian">📜 Tarixchi Olim (Tarix va Madaniyat)</option>
-            <option value="local">🍲 Mahalliy Do‘st (Oshxona & Bozor)</option>
-          </select>
+        )}
+        {sessions.map((s) => {
+          const isSelected = s.id === currentSessionId;
+          return (
+            <div
+              key={s.id}
+              onClick={() => {
+                setCurrentSessionId(s.id);
+                if (isMobile) setIsHistoryOpen(false);
+              }}
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                background: isSelected ? 'rgba(0, 168, 150, 0.18)' : 'rgba(255,255,255,0.02)',
+                border: isSelected ? '1px solid var(--accent-turquoise)' : '1px solid transparent',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
+                <MessageSquare size={14} color={isSelected ? 'var(--accent-turquoise)' : 'var(--text-secondary)'} />
+                <span style={{
+                  fontSize: '12px',
+                  color: isSelected ? '#fff' : 'var(--text-secondary)',
+                  fontWeight: isSelected ? 700 : 400,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis'
+                }}>
+                  {s.title}
+                </span>
+              </div>
+
+              <button
+                onClick={(e) => handleDeleteSession(s.id, e)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  opacity: isSelected ? 0.8 : 0.3
+                }}
+                title="O'chirish"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Persona Selector */}
+      <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '10px' }}>
+        <div style={{ fontSize: '11px', color: 'var(--text-gold)', fontWeight: 700, marginBottom: '6px' }}>
+          {chatLanguage === 'uz' ? 'AI Shaxsi (Persona Mode)' : chatLanguage === 'ru' ? 'Режим ИИ-Гида' : 'AI Persona Mode'}
         </div>
+        <select
+          value={persona}
+          onChange={(e) => setPersona(e.target.value as any)}
+          style={{
+            width: '100%',
+            padding: '8px',
+            borderRadius: '8px',
+            background: 'rgba(7, 13, 30, 0.8)',
+            border: '1px solid var(--border-subtle)',
+            color: '#fff',
+            fontSize: '12px',
+            outline: 'none'
+          }}
+        >
+          <option value="guide">🤖 Safar AI (Aqlli Tur Gid)</option>
+        </select>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="ai-guide-layout">
+      {/* Mobile Drawer Backdrop & Slide-out Menu */}
+      {isHistoryOpen && (
+        <div className="ai-guide-mobile-drawer-backdrop" onClick={() => setIsHistoryOpen(false)}>
+          <div className="ai-guide-mobile-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="ai-guide-drawer-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <MessageSquare size={18} color="var(--accent-turquoise)" />
+                <h3 style={{ fontSize: '15px', color: '#fff', fontWeight: 800, margin: 0 }}>
+                  {chatLanguage === 'uz' ? 'Suhbatlar Tarixi' : chatLanguage === 'ru' ? 'История Бесед' : 'Chat History'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setIsHistoryOpen(false)}
+                className="ai-guide-drawer-close"
+                aria-label="Yopish"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '12px', overflow: 'hidden' }}>
+              {renderSidebarContent(true)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ChatGPT Style History Sidebar (Desktop) */}
+      <div className="glass-panel ai-guide-sidebar-desktop">
+        {renderSidebarContent(false)}
       </div>
 
       {/* Main Chat Interface */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', height: '100%', minWidth: 0 }}>
+      <div className="ai-guide-chat-column">
         {/* Chat Top Header */}
-        <div className="glass-panel" style={{
-          padding: '12px 20px',
-          borderRadius: 'var(--radius-xl)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexShrink: 0
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '10px',
-              background: 'linear-gradient(135deg, var(--accent-turquoise), var(--accent-gold))',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#070D1E',
-              fontWeight: 900
-            }}>
+        <div className="glass-panel ai-guide-header">
+          <div className="ai-guide-header-left">
+            {/* Mobile History Drawer Toggle */}
+            <button
+              onClick={() => setIsHistoryOpen(true)}
+              className="ai-guide-history-toggle"
+              title={chatLanguage === 'uz' ? 'Suhbatlar tarixi' : 'Chat history'}
+              aria-label="Suhbatlar tarixi"
+            >
+              <MessageSquare size={17} />
+              {sessions.length > 0 && <span className="ai-history-count-badge">{sessions.length}</span>}
+            </button>
+
+            <div className="ai-guide-avatar">
               <Bot size={20} />
             </div>
 
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2 style={{ fontSize: '16px', color: '#fff', fontWeight: 800 }}>SAFAR AI 4.0 Tour Companion</h2>
-                <span className="badge-turquoise" style={{ fontSize: '10px', padding: '2px 8px' }}>ChatGPT Engine</span>
+            <div className="ai-guide-title-block">
+              <div className="ai-guide-title-row">
+                <h2 className="ai-guide-title">SAFAR AI</h2>
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  background: aiEngine === 'gemini' ? 'linear-gradient(135deg, rgba(66, 133, 244, 0.2), rgba(155, 114, 207, 0.25))' : 'rgba(0, 168, 150, 0.2)',
+                  border: aiEngine === 'gemini' ? '1px solid rgba(155, 114, 207, 0.45)' : '1px solid rgba(0, 168, 150, 0.4)',
+                  borderRadius: 'var(--radius-full)',
+                  padding: '2px 8px',
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  color: aiEngine === 'gemini' ? '#D8B4FE' : 'var(--text-turquoise)'
+                }}>
+                  <Sparkles size={11} color={aiEngine === 'gemini' ? '#C084FC' : 'var(--accent-turquoise)'} />
+                  <span>{aiEngine === 'gemini' ? 'Gemini 2.5 AI' : aiEngine === 'chatgpt' ? 'ChatGPT 4.0' : 'Safar RAG'}</span>
+                </span>
               </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-turquoise)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10B981' }} />
-                Faol Hudud: <strong>{location.city}</strong>
+              <div className="ai-guide-location-row">
+                <span className="ai-pulse-dot" />
+                <span>Faol Hudud: <strong>{location.city}</strong></span>
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className="ai-guide-header-right">
             {onNavigate && (
               <button
                 onClick={() => onNavigate('translator')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  background: 'linear-gradient(135deg, rgba(0, 168, 150, 0.25), rgba(212, 175, 55, 0.2))',
-                  border: '1px solid rgba(0, 168, 150, 0.5)',
-                  color: '#fff',
-                  padding: '6px 14px',
-                  borderRadius: 'var(--radius-full)',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease'
-                }}
+                className="ai-guide-action-btn"
                 title="Jonli 2-tomonlama Ovozli Tarjimon"
               >
                 <Languages size={15} color="var(--accent-turquoise)" />
-                <span>Ovozli Tarjimon</span>
+                <span className="ai-action-btn-text">Ovozli Tarjimon</span>
               </button>
             )}
 
             {/* Direct Isolated Language Switcher for AI Chat only */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(255,255,255,0.06)', padding: '4px 10px', borderRadius: 'var(--radius-full)', border: '1px solid var(--border-subtle)' }}>
+            <div className="ai-guide-lang-select" title="AI Suhbat Tilini Tanlash">
               <Globe size={14} color="var(--accent-turquoise)" />
               <select
                 value={chatLanguage}
                 onChange={(e) => handleChatLanguageChange(e.target.value as LanguageCode)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#fff',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  outline: 'none'
-                }}
-                title="AI Suhbat Tilini Tanlash"
               >
                 {languages.map((l) => (
                   <option key={l.code} value={l.code} style={{ background: '#0D1630', color: '#fff' }}>
@@ -749,17 +857,9 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
         </div>
 
         {/* Message Stream */}
-        <div className="glass-panel" style={{
-          flex: 1,
-          borderRadius: 'var(--radius-xl)',
-          padding: '20px',
-          overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '16px'
-        }}>
+        <div className="glass-panel ai-guide-messages-panel">
           {!currentSession || !currentSession.messages || currentSession.messages.length === 0 ? (
-            <div style={{
+            <div className="ai-guide-welcome-box" style={{
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
@@ -767,6 +867,7 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
               flex: 1,
               padding: '40px 20px',
               textAlign: 'center',
+
               gap: '16px',
               margin: 'auto 0'
             }}>
@@ -785,12 +886,14 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
               </div>
 
               <div>
-                <h2 style={{ fontSize: '26px', color: '#fff', fontWeight: 900, marginBottom: '6px' }}>
-                  {chatLanguage === 'uz' ? 'Xush kelibsiz! ✨' : chatLanguage === 'ru' ? 'Добро пожаловать! ✨' : 'Welcome! ✨'}
+                <h2 className="ai-guide-welcome-title" style={{ fontSize: '26px', color: '#fff', fontWeight: 900, marginBottom: '6px' }}>
+                  {aiEngine === 'gemini'
+                    ? (chatLanguage === 'uz' ? 'Google Gemini AI bilan sayohat ✨' : chatLanguage === 'ru' ? 'Путешествуйте с Google Gemini AI ✨' : 'Explore with Google Gemini AI ✨')
+                    : (chatLanguage === 'uz' ? 'Xush kelibsiz! ✨' : chatLanguage === 'ru' ? 'Добро пожаловать! ✨' : 'Welcome! ✨')}
                 </h2>
-                <p style={{ fontSize: '14px', color: 'var(--text-secondary)', maxWidth: '520px', lineHeight: 1.6, margin: '0 auto' }}>
+                <p className="ai-guide-welcome-desc" style={{ fontSize: '14px', color: 'var(--text-secondary)', maxWidth: '520px', lineHeight: 1.6, margin: '0 auto' }}>
                   {chatLanguage === 'uz'
-                    ? "Safar AI O'zbekistonning barcha 14 ta viloyati, tarixiy obidalari, milliy taomlari va poyezdlar bo'yicha shaxsiy aqlli gid yordamchingizdir. Suhbat boshlash uchun quyidagi tugmani bosing yoki savolingizni yozing!"
+                    ? `Safar AI va ${aiEngine === 'gemini' ? 'Google Gemini 2.5 AI' : 'ChatGPT'} O'zbekistonning barcha 14 ta viloyati, tarixiy obidalari, milliy taomlari va Afrosiyob poyezdlari bo'yicha shaxsiy aqlli gid yordamchingizdir. Suhbat boshlash uchun quyidagi takliflardan birini tanlang yoki savolingizni yozing!`
                     : chatLanguage === 'ru'
                     ? 'Safar AI — ваш персональный ИИ-гид по всем 14 регионам Узбекистана. Нажмите кнопку ниже или задайте любой вопрос!'
                     : 'Safar AI is your personal smart travel companion for Uzbekistan. Click below to start a new chat or ask any question!'}
@@ -846,7 +949,7 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
                       </div>
                     )}
 
-                    <div style={{
+                    <div className="ai-guide-msg-bubble" style={{
                       padding: '14px 18px',
                       borderRadius: isAi ? '4px 18px 18px 18px' : '18px 4px 18px 18px',
                       background: isAi ? 'rgba(255, 255, 255, 0.04)' : 'linear-gradient(135deg, var(--accent-turquoise), #047857)',
@@ -975,14 +1078,14 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
 
         {/* Quick Starters if few messages */}
         {currentSession && currentSession.messages && currentSession.messages.length > 0 && currentSession.messages.length <= 2 && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px' }}>
+          <div className="ai-guide-starters-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px' }}>
             {quickStarters.map((qs, i) => {
               const Icon = qs.icon;
               return (
                 <div
                   key={i}
                   onClick={() => handleSendMessage(qs.prompt)}
-                  className="glass-panel"
+                  className="glass-panel ai-guide-starter-card"
                   style={{
                     padding: '10px 14px',
                     borderRadius: '12px',
@@ -1015,7 +1118,7 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
         )}
 
         {/* Input Bar */}
-        <div className="glass-panel" style={{
+        <div className="glass-panel ai-guide-input-bar" style={{
           padding: '10px 16px',
           borderRadius: 'var(--radius-xl)',
           display: 'flex',
@@ -1058,7 +1161,7 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
             }}
             placeholder={
               chatLanguage === 'uz'
-                ? "AI Hamrohingizga istalgan savolni bering (O'zbekiston bo'yicha)..."
+                ? (aiEngine === 'gemini' ? "Google Gemini AI ga istalgan savolingizni bering (O'zbekiston bo'yicha)..." : "AI Hamrohingizga istalgan savolni bering (O'zbekiston bo'yicha)...")
                 : chatLanguage === 'ru'
                 ? "Задайте вопрос ИИ-гиду об Узбекистане..."
                 : chatLanguage === 'tr'
@@ -1094,6 +1197,135 @@ export const AiGuidePage: React.FC<AiGuidePageProps> = ({ onNavigate }) => {
           </button>
         </div>
       </div>
+
+      {/* GEMINI API KEY CONFIGURATION MODAL */}
+      {showApiKeyModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.75)',
+            backdropFilter: 'blur(8px)',
+            zIndex: 1300,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+          onClick={() => setShowApiKeyModal(false)}
+        >
+          <div
+            className="glass-panel"
+            style={{
+              width: '100%',
+              maxWidth: '480px',
+              padding: '24px',
+              borderRadius: '20px',
+              background: '#0B132B',
+              border: '1px solid rgba(155, 114, 207, 0.4)',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.8)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'linear-gradient(135deg, #4285F4, #9B72CF)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
+                  <Sparkles size={20} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '16px', color: '#fff', fontWeight: 800, margin: 0 }}>Google Gemini API Kaliti</h3>
+                  <span style={{ fontSize: '11px', color: '#D8B4FE' }}>Ixtiyoriy shaxsiy Google AI Studio kaliti</span>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowApiKeyModal(false)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: '16px' }}>
+              Agar o'zingizning Google Gemini API kalitingiz bo'lsa (Google AI Studio - <em>aistudio.google.com</em> dan olingan), uni bu yerga kiriting. Agar kalit kiritilmasa ham, Safar AI o'zining o'rnatilgan aqlli Gemini dvigatelida bepul ishlayveradi.
+            </p>
+
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ display: 'block', fontSize: '12px', color: '#D8B4FE', fontWeight: 700, marginBottom: '6px' }}>
+                Gemini API Key (AIzaSy...)
+              </label>
+              <input
+                type="password"
+                value={geminiApiKeyInput}
+                onChange={(e) => setGeminiApiKeyInput(e.target.value)}
+                placeholder="AIzaSy..."
+                style={{
+                  width: '100%',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  background: 'rgba(255,255,255,0.05)',
+                  border: '1px solid rgba(155, 114, 207, 0.3)',
+                  color: '#fff',
+                  fontSize: '13px',
+                  outline: 'none'
+                }}
+              />
+            </div>
+
+            {apiKeySavedNotice && (
+              <div style={{ padding: '8px 12px', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid #10B981', color: '#10B981', fontSize: '12px', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Check size={14} />
+                <span>Gemini API kaliti muvaffaqiyatli saqlandi!</span>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px' }}>
+              {localStorage.getItem('safar_gemini_api_key') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    localStorage.removeItem('safar_gemini_api_key');
+                    setGeminiApiKeyInput('');
+                    setApiKeySavedNotice(true);
+                    setTimeout(() => setApiKeySavedNotice(false), 2000);
+                  }}
+                  style={{
+                    background: 'transparent',
+                    border: '1px solid rgba(239, 68, 68, 0.4)',
+                    borderRadius: 'var(--radius-full)',
+                    color: '#EF4444',
+                    padding: '8px 16px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Kalitni tozalash
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (geminiApiKeyInput.trim()) {
+                    localStorage.setItem('safar_gemini_api_key', geminiApiKeyInput.trim());
+                  } else {
+                    localStorage.removeItem('safar_gemini_api_key');
+                  }
+                  setApiKeySavedNotice(true);
+                  setTimeout(() => {
+                    setApiKeySavedNotice(false);
+                    setShowApiKeyModal(false);
+                  }, 800);
+                }}
+                className="btn-primary"
+                style={{ padding: '8px 20px', fontSize: '12.5px' }}
+              >
+                Saqlash
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

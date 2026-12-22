@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ENABLE_AI_GUIDE, ENABLE_DESTINATIONS } from '../config/features';
 import {
   Compass,
   MapPin,
@@ -34,7 +35,7 @@ interface NavItem {
 
 interface SidebarProps {
   currentTab: string;
-  onSelectTab: (tab: string) => void;
+  onSelectTab: (tab: string, params?: any) => void;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -51,8 +52,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isAdmin = user?.role === 'Admin';
 
-  const handleItemClick = (tabId: string) => {
-    onSelectTab(tabId);
+  const handleItemClick = (tabId: string, params?: any) => {
+    onSelectTab(tabId, params);
     if (onCloseMobile) onCloseMobile();
   };
 
@@ -60,7 +61,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'dashboard', label: t('dashboard'), icon: Compass },
     { id: 'plan-trip', label: t('planTrip'), icon: Sparkles },
     { id: 'map', label: t('smartMap'), icon: MapPin },
-    { id: 'ai-guide', label: t('aiGuide'), icon: Bot },
+    ...(ENABLE_AI_GUIDE ? [{ id: 'ai-guide', label: t('aiGuide'), icon: Bot }] : []),
     { id: 'translator', label: t('voiceTranslator') || 'Ovozli Tarjimon', icon: Languages },
     { id: 'scan-place', label: t('cameraScan') || 'AI Kamera Skaner', icon: Camera },
     { id: 'budget-tracker', label: t('budgetTracker') || 'Byudjet & Hamyon', icon: Wallet },
@@ -70,7 +71,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'bazaar-calculator', label: t('bazaarCalc'), icon: Coins },
     { id: 'transport', label: t('transport'), icon: Train },
     { id: 'sos', label: t('sosHelp'), icon: ShieldAlert },
-    { id: 'destinations', label: t('destinations'), icon: Globe },
+    ...(ENABLE_DESTINATIONS ? [{ id: 'destinations', label: t('destinations'), icon: Globe }] : []),
     { id: 'my-trips', label: t('myTrips'), icon: Bookmark }
   ];
 
@@ -103,7 +104,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }}
           >
             <div
-              onClick={() => handleItemClick('landing')}
+              onClick={() => handleItemClick('dashboard')}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -198,43 +199,94 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
 
         {/* Navigation List */}
-        <nav style={{ flex: 1, overflowY: 'auto', marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <div style={{ fontSize: '10px', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase', padding: '0 4px 4px' }}>
-            {isAdmin 
-              ? (currentLanguage === 'it' ? 'Viste Viaggiatore' : currentLanguage === 'ru' ? 'Разделы Туриста' : currentLanguage === 'uz' ? "Sayyoh Ko'rinishlari" : 'Traveler Views')
-              : (currentLanguage === 'it' ? 'Navigazione' : currentLanguage === 'ru' ? 'Навигация' : currentLanguage === 'uz' ? 'Navigatsiya' : 'Navigation')}
-          </div>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = currentTab === item.id;
-            return (
+        {isAdmin ? (
+          <nav style={{ flex: 1, overflowY: 'auto', marginTop: '14px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <div style={{ fontSize: '10px', fontWeight: 800, color: 'var(--text-gold)', letterSpacing: '0.08em', textTransform: 'uppercase', padding: '0 4px 6px' }}>
+              🛡️ Boshqaruv Bo‘limlari
+            </div>
+            {[
+              { id: 'analytics', label: 'Umumiy Statistika (KPI)', icon: Compass },
+              { id: 'diagnostics', label: 'Buzilgan Joylar & Ping', icon: ShieldAlert },
+              { id: 'users', label: 'Foydalanuvchilar & Rollar', icon: User },
+              { id: 'places', label: 'Manzillar & Obidalar', icon: MapPin },
+              { id: 'logs', label: 'Tashqi API & Keshlar', icon: Globe },
+              { id: 'settings', label: 'Tizim Sozlamalari', icon: ShieldCheck }
+            ].map((item) => {
+              const Icon = item.icon;
+              const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
+              const isSelected = currentTab === 'admin' && (
+                item.id === 'analytics'
+                  ? (currentPath === '/admin' || currentPath === '/admin/analytics')
+                  : currentPath === `/admin/${item.id}`
+              );
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    handleItemClick('admin', { view: item.id });
+                  }}
+                  className={`sidebar-nav-btn ${isSelected ? 'active' : ''}`}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <Icon size={18} color={isSelected ? 'var(--accent-gold)' : 'var(--text-secondary)'} />
+                    <span>{item.label}</span>
+                  </div>
+                </button>
+              );
+            })}
+
+            <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
+              <div style={{ fontSize: '10px', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase', padding: '0 4px 6px' }}>
+                🌐 Tezkor O‘tish
+              </div>
               <button
-                key={item.id}
-                onClick={() => handleItemClick(item.id)}
-                className={`sidebar-nav-btn ${isActive ? 'active' : ''}`}
+                onClick={() => handleItemClick('dashboard')}
+                className={`sidebar-nav-btn ${currentTab === 'dashboard' ? 'active' : ''}`}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Icon size={18} color={isActive ? 'var(--accent-turquoise)' : 'var(--text-secondary)'} />
-                  <span>{item.label}</span>
+                  <Navigation size={18} color="var(--accent-turquoise)" />
+                  <span>Saytga Qaytish (Dashboard)</span>
                 </div>
-                {item.badge && (
-                  <span style={{
-                    fontSize: '9px',
-                    fontWeight: 800,
-                    background: 'rgba(0, 168, 150, 0.25)',
-                    color: 'var(--accent-turquoise)',
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    border: '1px solid rgba(0, 168, 150, 0.45)',
-                    marginLeft: 'auto'
-                  }}>
-                    {item.badge}
-                  </span>
-                )}
               </button>
-            );
-          })}
-        </nav>
+            </div>
+          </nav>
+        ) : (
+          <nav style={{ flex: 1, overflowY: 'auto', marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <div style={{ fontSize: '10px', fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase', padding: '0 4px 4px' }}>
+              {currentLanguage === 'it' ? 'Navigazione' : currentLanguage === 'ru' ? 'Навигация' : currentLanguage === 'uz' ? 'Navigatsiya' : 'Navigation'}
+            </div>
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = currentTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => handleItemClick(item.id)}
+                  className={`sidebar-nav-btn ${isActive ? 'active' : ''}`}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <Icon size={18} color={isActive ? 'var(--accent-turquoise)' : 'var(--text-secondary)'} />
+                    <span>{item.label}</span>
+                  </div>
+                  {item.badge && (
+                    <span style={{
+                      fontSize: '9px',
+                      fontWeight: 800,
+                      background: 'rgba(0, 168, 150, 0.25)',
+                      color: 'var(--accent-turquoise)',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      border: '1px solid rgba(0, 168, 150, 0.45)',
+                      marginLeft: 'auto'
+                    }}>
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        )}
 
         {/* User Profile / Auth Footer */}
         <div style={{
@@ -265,9 +317,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   fontWeight: 800,
                   color: '#fff',
                   fontSize: '14px',
-                  flexShrink: 0
+                  flexShrink: 0,
+                  overflow: 'hidden'
                 }}>
-                  {isAdmin ? <Crown size={18} color="#FFD700" /> : user.name.charAt(0)}
+                  {user.avatarUrl ? (
+                    <img
+                      src={user.avatarUrl}
+                      alt={user.name}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  ) : isAdmin ? (
+                    <Crown size={18} color="#FFD700" />
+                  ) : (
+                    user.name.charAt(0)
+                  )}
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: '13px', fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

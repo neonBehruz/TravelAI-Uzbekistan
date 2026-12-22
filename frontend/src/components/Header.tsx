@@ -3,11 +3,18 @@ import {
   MapPin,
   Sparkles,
   SunMedium,
+  Cloud,
+  CloudSun,
+  CloudRain,
+  Snowflake,
   Globe,
   Crown,
-  Menu
+  Menu,
+  Moon,
+  Sun
 } from 'lucide-react';
 import { useLocation, CITIES, CITY_WEATHER_DATA } from '../context/LocationContext';
+import { fetchLiveWeather, WeatherIconKind } from '../services/weatherService';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { UzbekFlag } from './UzbekFlag';
@@ -32,8 +39,51 @@ export const Header: React.FC<HeaderProps> = ({
   const { user } = useAuth();
   const isAdmin = user?.role === 'Admin';
   const [liveStats, setLiveStats] = useState<LiveTouristSignal | null>(null);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    const saved = localStorage.getItem('safar_theme');
+    return saved === 'light' ? 'light' : 'dark';
+  });
 
-  const activeWeather = CITY_WEATHER_DATA[location.city] || { tempC: 30, condition: 'Musaffo quyoshli' };
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('safar_theme', theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const fallbackWeather = CITY_WEATHER_DATA[location.city] || { tempC: 11, condition: 'Bulutli' };
+  const [liveWeather, setLiveWeather] = useState<{ tempC: number; condition: string; iconKind: WeatherIconKind } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadWeather = async () => {
+      const cityCoords = CITIES[location.city];
+      const lat = cityCoords?.lat ?? location.latitude;
+      const lng = cityCoords?.lng ?? location.longitude;
+      const res = await fetchLiveWeather(lat, lng);
+      if (active && res) {
+        setLiveWeather({ tempC: res.tempC, condition: res.condition, iconKind: res.iconKind });
+      }
+    };
+    void loadWeather();
+    const timer = window.setInterval(() => { void loadWeather(); }, 5 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [location.city, location.latitude, location.longitude]);
+
+  const activeWeather = liveWeather || { ...fallbackWeather, iconKind: 'partly-cloudy' as WeatherIconKind };
+
+  const renderWeatherIcon = (kind: WeatherIconKind) => {
+    if (kind === 'sun') return <SunMedium size={14} color="var(--accent-gold)" />;
+    if (kind === 'partly-cloudy') return <CloudSun size={14} color="var(--accent-gold)" />;
+    if (kind === 'rain') return <CloudRain size={14} color="#38BDF8" />;
+    if (kind === 'snow') return <Snowflake size={14} color="#BAE6FD" />;
+    return <Cloud size={14} color="var(--text-secondary)" />;
+  };
 
   useEffect(() => {
     signalRService.startConnection();
@@ -82,8 +132,8 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Live Weather Badge */}
-        <div className="weather-badge" title={`Ob-havo: ${activeWeather.tempC}°C • ${activeWeather.condition} • ${location.city}`}>
-          <SunMedium size={14} color="var(--accent-gold)" />
+        <div className="weather-badge" title={`Jonli ob-havo: ${activeWeather.tempC}°C • ${activeWeather.condition} • ${location.city}`}>
+          {renderWeatherIcon(activeWeather.iconKind)}
           <span>{activeWeather.tempC}°C</span>
         </div>
 
@@ -111,6 +161,32 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Right Controls */}
       <div className="header-right-controls">
+        {/* Day / Night Theme Toggle */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          title={theme === 'dark' ? 'Kunduzgi rejim (Light mode)' : 'Tungi rejim (Dark mode)'}
+          aria-label="Toggle theme"
+          style={{
+            height: '36px',
+            padding: '0 12px',
+            borderRadius: '999px',
+            background: theme === 'dark' ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9',
+            border: theme === 'dark' ? '1px solid rgba(255, 255, 255, 0.14)' : '1px solid rgba(15, 23, 42, 0.14)',
+            color: theme === 'dark' ? '#FBBF24' : '#0F172A',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            fontSize: '12px',
+            fontWeight: 700,
+            cursor: 'pointer',
+            transition: 'all 0.2s ease'
+          }}
+        >
+          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          <span className="action-btn-label">{theme === 'dark' ? 'Kunduzgi' : 'Tungi'}</span>
+        </button>
+
         {/* Language selector chip */}
         <div className="language-selector-chip">
           <Globe size={14} color="var(--accent-gold)" />

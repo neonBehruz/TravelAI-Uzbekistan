@@ -339,44 +339,209 @@ export const TransportTrainPage: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '28px', maxWidth: '1050px', margin: '0 auto', paddingBottom: '40px' }}>
-      
-      {/* Header Banner */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', maxWidth: '1040px', margin: '0 auto', paddingBottom: '48px' }}>
+
+      {/* 1. CLEAN COMPACT HEADER */}
       <div className="glass-panel" style={{
-        padding: '28px',
+        padding: '24px 28px',
         borderRadius: 'var(--radius-xl)',
-        background: 'linear-gradient(135deg, rgba(5, 178, 210, 0.18), rgba(7, 13, 30, 0.95))',
-        border: '1px solid rgba(5, 178, 210, 0.4)'
+        background: 'linear-gradient(135deg, rgba(5, 178, 210, 0.14), rgba(7, 13, 30, 0.96))',
+        border: '1px solid rgba(5, 178, 210, 0.35)',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '16px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(5, 178, 210, 0.2)', color: '#2EE6D6', padding: '4px 12px', borderRadius: 'var(--radius-full)', fontSize: '12px', fontWeight: 800 }}>
-            <Zap size={14} /> {tTr.badge}
+        <div style={{ maxWidth: '640px' }}>
+          <div style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            background: 'rgba(5, 178, 210, 0.18)',
+            color: '#2EE6D6',
+            padding: '4px 11px',
+            borderRadius: 'var(--radius-full)',
+            fontSize: '11.5px',
+            fontWeight: 700,
+            marginBottom: '8px'
+          }}>
+            <Train size={13} /> {tTr.badge}
           </div>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{tTr.subBadge}</span>
+          <h1 style={{ fontSize: '26px', color: '#fff', margin: '0 0 6px 0', fontWeight: 800 }}>
+            {tTr.title}
+          </h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '13.5px', lineHeight: 1.5, margin: 0 }}>
+            {tTr.subtitle}
+          </p>
         </div>
-        <h1 style={{ fontSize: '26px', color: '#fff', marginBottom: '6px', fontWeight: 800 }}>
-          {tTr.title}
-        </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '14px', lineHeight: 1.5 }}>
-          {tTr.subtitle}
-        </p>
+
+        <a
+          href="https://ticket.elektropoyezd.uz/"
+          target="_blank"
+          rel="noreferrer"
+          className="btn-secondary"
+          style={{
+            padding: '10px 16px',
+            fontSize: '12.5px',
+            textDecoration: 'none',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            color: '#60A5FA',
+            borderColor: 'rgba(96, 165, 250, 0.35)',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          <Ticket size={14} />
+          <span>ticket.elektropoyezd.uz</span>
+          <ExternalLink size={13} />
+        </a>
       </div>
 
-      {/* Interactive Live Train Search & Availability Checker */}
-      <div className="glass-panel" style={{ padding: '24px', borderRadius: 'var(--radius-lg)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <h2 style={{ fontSize: '18px', color: '#fff', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <TrainTrack size={18} color="var(--accent-turquoise)" /> {tTr.searchTitle}
-          </h2>
-          <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-            Oxirgi yangilanish: <strong style={{ color: 'var(--accent-turquoise)' }}>{lastRefreshedAt}</strong>
-          </span>
-        </div>
+      {/* 2. SIMPLE & CLEAR SEARCH CARD (Step 1: Choose route & date) */}
+      <div className="glass-panel" style={{ padding: '24px', borderRadius: 'var(--radius-xl)', border: '1px solid var(--border-subtle)' }}>
+        <form
+          onSubmit={handleSearch}
+          className="transport-search-grid"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(160px, 1.3fr) 44px minmax(160px, 1.3fr) minmax(145px, 1fr) minmax(140px, 0.9fr)',
+            gap: '12px',
+            alignItems: 'end'
+          }}
+        >
+          {/* From */}
+          <div>
+            <label style={{ display: 'block', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              1. {tTr.origin}
+            </label>
+            <select
+              value={fromCity}
+              onChange={(e) => setFromCity(e.target.value)}
+              className="city-select-dropdown"
+              style={{
+                width: '100%',
+                height: '46px',
+                padding: '0 14px',
+                fontSize: '14px',
+                fontWeight: 700,
+                background: '#0D1630',
+                color: '#ffffff',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: '12px',
+                outline: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              {CITIES.map((c) => (
+                <option key={c.id} value={c.id} disabled={c.id === toCity} style={{ background: '#0D1630', color: '#ffffff' }}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        {/* Popular / Live Elektropoyezd Routes Quick Pills */}
-        <div style={{ marginBottom: '18px' }}>
-          <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Sparkles size={14} color="var(--accent-turquoise)" /> Tezkor yo'nalishlar (ticket.elektropoyezd.uz va Tezyurar):
+          {/* Swap Icon Button */}
+          <button
+            type="button"
+            onClick={handleSwapCities}
+            title="Shaharlarni almashtirish"
+            style={{
+              width: '44px',
+              height: '46px',
+              borderRadius: '12px',
+              background: 'rgba(255,255,255,0.05)',
+              border: '1px solid var(--border-subtle)',
+              color: 'var(--accent-turquoise)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer'
+            }}
+          >
+            <ArrowLeftRight size={17} />
+          </button>
+
+          {/* To */}
+          <div>
+            <label style={{ display: 'block', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              2. {tTr.destination}
+            </label>
+            <select
+              value={toCity}
+              onChange={(e) => setToCity(e.target.value)}
+              className="city-select-dropdown"
+              style={{
+                width: '100%',
+                height: '46px',
+                padding: '0 14px',
+                fontSize: '14px',
+                fontWeight: 700,
+                background: '#0D1630',
+                color: '#ffffff',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: '12px',
+                outline: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              {CITIES.map((c) => (
+                <option key={c.id} value={c.id} disabled={c.id === fromCity} style={{ background: '#0D1630', color: '#ffffff' }}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Date */}
+          <div>
+            <label style={{ display: 'block', fontSize: '11.5px', color: 'var(--text-muted)', marginBottom: '6px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              3. {tTr.dateLabel}
+            </label>
+            <input
+              type="date"
+              value={travelDate}
+              onChange={(e) => setTravelDate(e.target.value)}
+              className="search-input-field"
+              style={{
+                width: '100%',
+                height: '46px',
+                padding: '0 12px',
+                fontSize: '13.5px',
+                background: '#0D1630',
+                color: '#ffffff',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: '12px'
+              }}
+            />
+          </div>
+
+          {/* Search Button */}
+          <button
+            type="submit"
+            disabled={loading}
+            className="btn-primary"
+            style={{
+              height: '46px',
+              width: '100%',
+              padding: '0 18px',
+              fontSize: '13.5px',
+              fontWeight: 800,
+              borderRadius: '12px',
+              justifyContent: 'center',
+              gap: '7px'
+            }}
+          >
+            {loading ? <RefreshCw className="animate-spin" size={16} /> : <Search size={16} />}
+            <span>{loading ? '...' : 'Qidirish'}</span>
+          </button>
+        </form>
+
+        {/* Popular Routes — Clean compact row */}
+        <div style={{ marginTop: '18px', paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+          <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '8px' }}>
+            Ommabop yo‘nalishlar (bir bosishda tanlang):
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
             {POPULAR_ROUTES.map((route, rIdx) => {
@@ -387,259 +552,54 @@ export const TransportTrainPage: React.FC = () => {
                   type="button"
                   onClick={() => selectQuickRoute(route.from, route.to)}
                   style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
                     padding: '6px 12px',
-                    borderRadius: '20px',
+                    borderRadius: '999px',
                     fontSize: '12px',
-                    fontWeight: 600,
+                    fontWeight: isActive ? 700 : 500,
                     cursor: 'pointer',
-                    background: isActive
-                      ? 'linear-gradient(135deg, rgba(5, 178, 210, 0.3), rgba(29, 78, 216, 0.4))'
-                      : 'rgba(255, 255, 255, 0.04)',
-                    color: isActive ? '#2EE6D6' : '#E2E8F0',
-                    border: isActive
-                      ? '1px solid var(--accent-turquoise)'
-                      : '1px solid var(--border-subtle)',
+                    background: isActive ? 'rgba(0, 168, 150, 0.22)' : 'rgba(255, 255, 255, 0.03)',
+                    color: isActive ? '#2EE6D6' : 'var(--text-secondary)',
+                    border: isActive ? '1px solid var(--accent-turquoise)' : '1px solid var(--border-subtle)',
                     transition: 'all 0.2s ease'
                   }}
                 >
-                  <span>{route.label}</span>
-                  <span style={{
-                    fontSize: '10.5px',
-                    padding: '1px 6px',
-                    borderRadius: '8px',
-                    background: route.type === 'electric' ? 'rgba(0, 168, 150, 0.25)' : 'rgba(212, 175, 55, 0.2)',
-                    color: route.type === 'electric' ? '#2EE6D6' : '#FCD34D'
-                  }}>
-                    {route.tag}
-                  </span>
+                  {route.type === 'bullet' ? '🚄 ' : '⚡ '}
+                  {route.from} → {route.to}
                 </button>
               );
             })}
           </div>
         </div>
+      </div>
 
-        <form onSubmit={handleSearch} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', alignItems: 'end', marginBottom: '20px' }}>
-          {/* Origin */}
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '6px', fontWeight: 600 }}>
-              {tTr.origin}
-            </label>
-            <select
-              value={fromCity}
-              onChange={(e) => setFromCity(e.target.value)}
-              className="city-select-dropdown"
-              style={{
-                width: '100%',
-                padding: '11px 14px',
-                fontSize: '13.5px',
-                fontWeight: 600,
-                background: '#0D1630',
-                color: '#ffffff',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-md)',
-                outline: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              {CITIES.map((c) => (
-                <option
-                  key={c.id}
-                  value={c.id}
-                  disabled={c.id === toCity}
-                  style={{ background: '#0D1630', color: '#ffffff', padding: '8px' }}
-                >
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Swap Cities Button */}
-          <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <button
-              type="button"
-              onClick={handleSwapCities}
-              className="btn-secondary"
-              style={{ padding: '11px', width: '100%', justifyContent: 'center', gap: '6px' }}
-              title="Shaharlarni almashtirish"
-            >
-              <ArrowLeftRight size={16} />
-              <span style={{ fontSize: '12px' }}>Almashtirish</span>
-            </button>
-          </div>
-
-          {/* Destination */}
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '6px', fontWeight: 600 }}>
-              {tTr.destination}
-            </label>
-            <select
-              value={toCity}
-              onChange={(e) => setToCity(e.target.value)}
-              className="city-select-dropdown"
-              style={{
-                width: '100%',
-                padding: '11px 14px',
-                fontSize: '13.5px',
-                fontWeight: 600,
-                background: '#0D1630',
-                color: '#ffffff',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-md)',
-                outline: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              {CITIES.map((c) => (
-                <option
-                  key={c.id}
-                  value={c.id}
-                  disabled={c.id === fromCity}
-                  style={{ background: '#0D1630', color: '#ffffff', padding: '8px' }}
-                >
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Date Picker */}
-          <div>
-            <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '6px', fontWeight: 600 }}>
-              {tTr.dateLabel}
-            </label>
-            <input
-              type="date"
-              value={travelDate}
-              onChange={(e) => setTravelDate(e.target.value)}
-              className="search-input-field"
-              style={{
-                width: '100%',
-                padding: '10px 14px',
-                fontSize: '13px',
-                background: '#0D1630',
-                color: '#ffffff',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-md)'
-              }}
-            >
-            </input>
-          </div>
-
-          {/* Submit Button */}
-          <div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="btn-primary"
-              style={{ width: '100%', padding: '11px 16px', fontSize: '13px', justifyContent: 'center' }}
-            >
-              {loading ? <RefreshCw className="animate-spin" size={16} /> : <Search size={16} />}
-              <span>{loading ? tTr.checkingBtn : tTr.checkLiveBtn}</span>
-            </button>
-          </div>
-        </form>
-
-        {/* Official ticket.elektropoyezd.uz Integration Strip */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-          padding: '14px 18px',
-          background: 'linear-gradient(90deg, rgba(29, 78, 216, 0.2), rgba(0, 168, 150, 0.12))',
-          borderRadius: '12px',
-          border: '1px solid rgba(59, 130, 246, 0.4)',
-          marginBottom: '16px'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '10px',
-              background: 'linear-gradient(135deg, #1d4ed8, #00A896)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0
-            }}>
-              <Ticket size={20} color="#fff" />
-            </div>
-            <div>
-              <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#fff' }}>
-                ticket.elektropoyezd.uz — Rasmiy elektron poyezd chiptasi portali
-              </div>
-              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                O'zbekiston bo'ylab elektropoyezd va tezyurar qatnovlar chiptalari real vaqt rejimida
-              </div>
-            </div>
-          </div>
-
-          <a
-            href="https://ticket.elektropoyezd.uz/"
-            target="_blank"
-            rel="noreferrer"
-            className="btn-primary"
-            style={{
-              padding: '8px 18px',
-              fontSize: '12.5px',
-              textDecoration: 'none',
-              background: 'linear-gradient(135deg, #1d4ed8, #05B2D2)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              border: 'none',
-              boxShadow: '0 2px 10px rgba(29, 78, 216, 0.4)'
-            }}
-          >
-            <span>ticket.elektropoyezd.uz da ochish</span>
-            <ExternalLink size={14} />
-          </a>
-        </div>
-
-        {/* Live Status Header */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px',
-          padding: '12px 16px',
-          background: 'rgba(0, 168, 150, 0.1)',
-          borderRadius: '10px',
-          border: '1px solid rgba(0, 168, 150, 0.25)',
-          marginBottom: '20px'
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#2EE6D6', display: 'inline-block', boxShadow: '0 0 10px #2EE6D6' }}></span>
-            <span style={{ fontSize: '12px', fontWeight: 800, color: '#2EE6D6', letterSpacing: '0.5px' }}>{tTr.liveBadge}</span>
-            <span style={{ fontSize: '13px', color: '#fff', fontWeight: 700 }}>
-              {fromCity} ➔ {toCity} ({travelDate})
+      {/* 3. RESULTS SECTION */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '0 4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#fff', margin: 0 }}>
+              {fromCity} → {toCity}
+            </h2>
+            <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
+              {travelDate}
             </span>
           </div>
-
-          <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
-            {tTr.officialApiNote}
-          </div>
+          <span style={{ fontSize: '11.5px', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#2EE6D6', display: 'inline-block' }} />
+            Yangilandi: <strong style={{ color: 'var(--accent-turquoise)' }}>{lastRefreshedAt}</strong>
+          </span>
         </div>
 
         {/* Live Train Cards or Sold Out Empty State */}
         {loading ? (
-          <div style={{
+          <div className="glass-panel" style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '60px 20px',
-            background: 'rgba(255, 255, 255, 0.02)',
-            borderRadius: '16px',
-            border: '1px solid var(--border-subtle)',
+            padding: '56px 20px',
+            borderRadius: '18px',
             gap: '12px'
           }}>
-            <RefreshCw className="animate-spin" size={24} color="var(--accent-turquoise)" />
+            <RefreshCw className="animate-spin" size={22} color="var(--accent-turquoise)" />
             <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
               {tTr.checkingBtn}
             </span>
@@ -649,182 +609,136 @@ export const TransportTrainPage: React.FC = () => {
             {liveData.trains.map((train, idx) => (
               <div
                 key={idx}
+                className="glass-panel"
                 style={{
-                  background: 'rgba(255, 255, 255, 0.02)',
+                  borderRadius: '18px',
+                  padding: '22px',
                   border: '1px solid var(--border-subtle)',
-                  borderRadius: '16px',
-                  padding: '20px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '16px'
+                  gap: '18px'
                 }}
               >
-                {/* Train Header */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                {/* Train Timeline Header */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
                       <span style={{ fontSize: '17px', fontWeight: 800, color: '#fff' }}>{train.trainNumber}</span>
-                      {train.trainType === 'ElectricTrain' ? (
-                        <span style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          background: 'rgba(0, 168, 150, 0.2)',
-                          color: '#2EE6D6',
-                          border: '1px solid rgba(0, 168, 150, 0.45)',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          padding: '3px 9px',
-                          borderRadius: '6px'
-                        }}>
-                          <Zap size={13} /> ticket.elektropoyezd.uz Rasmiy Reysi
-                        </span>
-                      ) : (
-                        <span style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          background: 'rgba(59, 130, 246, 0.2)',
-                          color: '#93C5FD',
-                          border: '1px solid rgba(59, 130, 246, 0.45)',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          padding: '3px 9px',
-                          borderRadius: '6px'
-                        }}>
-                          <Train size={13} /> Tezyurar Afrosiyob
-                        </span>
-                      )}
-                      <span className="badge-turquoise" style={{ fontSize: '10.5px', padding: '2px 8px' }}>
-                        {train.status}
+                      <span style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        background: train.trainType === 'ElectricTrain' ? 'rgba(0, 168, 150, 0.16)' : 'rgba(59, 130, 246, 0.16)',
+                        color: train.trainType === 'ElectricTrain' ? '#2EE6D6' : '#93C5FD',
+                        border: train.trainType === 'ElectricTrain' ? '1px solid rgba(0, 168, 150, 0.35)' : '1px solid rgba(59, 130, 246, 0.35)'
+                      }}>
+                        {train.trainType === 'ElectricTrain' ? '⚡ Elektropoyezd' : '🚄 Afrosiyob'}
                       </span>
                     </div>
-                    <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                      {train.departureStation} ➔ {train.arrivalStation}
+                    <div style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                      {train.status}
                     </div>
                   </div>
 
-                  {/* Times */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px', background: 'rgba(0,0,0,0.3)', padding: '8px 16px', borderRadius: '12px', border: '1px solid var(--border-subtle)' }}>
-                    <div style={{ textAlign: 'center' }}>
-                      <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--accent-turquoise)' }}>{train.departureTime}</div>
-                      <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Jo'nash</div>
+                  {/* Visual Route Timeline */}
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '18px',
+                    background: 'rgba(7, 13, 30, 0.6)',
+                    padding: '12px 20px',
+                    borderRadius: '14px',
+                    border: '1px solid rgba(255,255,255,0.06)'
+                  }}>
+                    <div>
+                      <div style={{ fontSize: '20px', fontWeight: 800, color: '#fff' }}>{train.departureTime}</div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>{train.departureStation}</div>
                     </div>
-                    <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '11px' }}>
-                      <div>{train.duration}</div>
-                      <div>───────➔</div>
+
+                    <div style={{ textAlign: 'center', minWidth: '80px' }}>
+                      <div style={{ fontSize: '11px', color: 'var(--accent-turquoise)', fontWeight: 700, marginBottom: '2px' }}>
+                        {train.duration}
+                      </div>
+                      <div style={{ height: '2px', background: 'linear-gradient(90deg, var(--accent-turquoise), var(--accent-gold))', borderRadius: '2px' }} />
                     </div>
-                    <div style={{ textAlign: 'center' }}>
-                      <div style={{ fontSize: '18px', fontWeight: 800, color: '#fff' }}>{train.arrivalTime}</div>
-                      <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>Yetib borish</div>
+
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: '20px', fontWeight: 800, color: '#fff' }}>{train.arrivalTime}</div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>{train.arrivalStation}</div>
                     </div>
                   </div>
                 </div>
 
-                {/* Amenities */}
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  {train.amenities.map((am, amIdx) => (
-                    <span
-                      key={amIdx}
-                      style={{
-                        fontSize: '11px',
-                        padding: '3px 10px',
-                        borderRadius: '6px',
-                        background: 'rgba(255,255,255,0.05)',
-                        color: 'var(--text-secondary)',
-                        border: '1px solid rgba(255,255,255,0.08)'
-                      }}
-                    >
-                      ✓ {am}
-                    </span>
-                  ))}
-                </div>
+                {/* Seat Classes */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+                  {train.seats.map((seat, sIdx) => {
+                    const isFew = seat.availableSeats <= 3;
+                    return (
+                      <div
+                        key={sIdx}
+                        onClick={() => handleOpenBooking(train, seat)}
+                        style={{
+                          padding: '14px 16px',
+                          borderRadius: '14px',
+                          background: 'rgba(255, 255, 255, 0.03)',
+                          border: seat.className === 'VIP'
+                            ? '1px solid rgba(0, 168, 150, 0.5)'
+                            : seat.className === 'Biznes'
+                              ? '1px solid rgba(212, 175, 55, 0.45)'
+                              : '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#fff' }}>
+                            {seat.className}
+                          </span>
+                          <span style={{
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            background: isFew ? 'rgba(239, 68, 68, 0.18)' : 'rgba(16, 185, 129, 0.16)',
+                            color: isFew ? '#FCA5A5' : '#34D399'
+                          }}>
+                            {seat.availableSeats} ta joy
+                          </span>
+                        </div>
 
-                {/* Seats by Class */}
-                <div>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '8px' }}>
-                    {tTr.availableSeats} (Tanlang va chiptani darhol rasmiylashtiring):
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                    {train.seats.map((seat, sIdx) => {
-                      const isFew = seat.availableSeats <= 3;
-                      return (
-                        <div
-                          key={sIdx}
-                          onClick={() => handleOpenBooking(train, seat)}
-                          style={{
-                            padding: '14px',
-                            borderRadius: '12px',
-                            background: seat.className === 'VIP' ? 'rgba(0, 168, 150, 0.08)' : seat.className === 'Biznes' ? 'rgba(212, 175, 55, 0.06)' : 'rgba(255, 255, 255, 0.03)',
-                            border: seat.className === 'VIP' ? '1px solid var(--accent-turquoise)' : seat.className === 'Biznes' ? '1px solid var(--border-gold)' : '1px solid var(--border-subtle)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            justifyContent: 'space-between',
-                            gap: '8px',
-                            cursor: 'pointer',
-                            transition: 'all 0.2s ease'
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontSize: '13px', fontWeight: 800, color: seat.className === 'VIP' ? 'var(--accent-turquoise)' : seat.className === 'Biznes' ? 'var(--accent-gold)' : '#fff' }}>
-                              {seat.className}
-                            </span>
-                            <span
-                              style={{
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                padding: '2px 8px',
-                                borderRadius: '6px',
-                                background: isFew ? 'rgba(239, 68, 68, 0.2)' : 'rgba(16, 185, 129, 0.2)',
-                                color: isFew ? '#F87171' : '#34D399'
-                              }}
-                            >
-                              {seat.availableSeats} {isFew ? tTr.fewLeft : tTr.seatsLeft}
-                            </span>
-                          </div>
+                        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                          {seat.description}
+                        </div>
 
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                            {seat.description}
-                          </div>
-
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px' }}>
-                            <div style={{ fontSize: '16px', fontWeight: 800, color: '#fff' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                          <div>
+                            <div style={{ fontSize: '16px', fontWeight: 900, color: 'var(--accent-turquoise)' }}>
                               {seat.priceUzs.toLocaleString()} UZS
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenBooking(train, seat)}
-                              className="btn-primary"
-                              style={{ padding: '5px 12px', fontSize: '11.5px', gap: '4px', cursor: 'pointer' }}
-                            >
-                              <Ticket size={12} /> Band qilish
-                            </button>
+                            {seat.priceUsd > 0 && (
+                              <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                                ≈ ${seat.priceUsd} USD
+                              </div>
+                            )}
                           </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenBooking(train, seat);
+                            }}
+                            className="btn-primary"
+                            style={{ padding: '7px 14px', fontSize: '12px', gap: '5px' }}
+                          >
+                            <Ticket size={13} /> Tanlash
+                          </button>
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Direct External Booking Link */}
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px', gap: '10px' }}>
-                  <a
-                    href="https://ticket.elektropoyezd.uz"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-secondary"
-                    style={{
-                      padding: '8px 16px',
-                      fontSize: '12px',
-                      textDecoration: 'none',
-                      gap: '6px',
-                      color: '#60A5FA',
-                      borderColor: 'rgba(96, 165, 250, 0.3)'
-                    }}
-                  >
-                    <span>ticket.elektropoyezd.uz Rasmiy Sayti</span>
-                    <ExternalLink size={13} />
-                  </a>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ))}

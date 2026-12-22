@@ -65,7 +65,8 @@ public record AiChatRequestDto(
     string? ContextPlaceName = null,
     Guid? ConversationId = null,
     string? Persona = "guide",
-    List<AiChatMessageDto>? History = null
+    List<AiChatMessageDto>? History = null,
+    string? Provider = "gemini"
 );
 
 public record AiChatResponseDto(

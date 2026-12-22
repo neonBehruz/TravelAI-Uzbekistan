@@ -14,11 +14,62 @@ import {
   Database,
   Activity,
   Camera,
-  Upload
+  Upload,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  Copy,
+  Mail,
+  AlertTriangle
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage, LanguageCode } from '../context/LanguageContext';
 import { api } from '../services/api';
+
+const TLD_COUNTRY_MAP: Record<string, string> = {
+  de: 'Germany',
+  uk: 'United Kingdom',
+  ru: 'Russia',
+  uz: 'Uzbekistan',
+  tr: 'Turkey',
+  fr: 'France',
+  es: 'Spain',
+  it: 'Italy',
+  jp: 'Japan',
+  kr: 'South Korea',
+  cn: 'China',
+  in: 'India',
+  kz: 'Kazakhstan',
+  ae: 'United Arab Emirates',
+  us: 'United States'
+};
+
+function deriveProfileFromEmail(email: string): { suggestedName: string; suggestedCountry?: string; suggestedLogin: string } {
+  const [localPart = '', domainPart = ''] = email.trim().split('@');
+  const cleanLocal = localPart.replace(/[._-]+/g, ' ').replace(/\d+/g, '').trim();
+  const suggestedName = cleanLocal
+    ? cleanLocal.split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ')
+    : 'Traveler';
+  const tld = domainPart.split('.').pop()?.toLowerCase() || '';
+  const suggestedCountry = TLD_COUNTRY_MAP[tld];
+  const baseLogin = localPart.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'traveler';
+  const randSuffix = Math.floor(10 + Math.random() * 89);
+  return {
+    suggestedName,
+    suggestedCountry,
+    suggestedLogin: `${baseLogin}_${randSuffix}`
+  };
+}
+
+function generateStrongPassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$';
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(12);
+    crypto.getRandomValues(buf);
+    return Array.from(buf).map((n) => chars[n % chars.length]).join('');
+  }
+  return Array.from({ length: 12 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+}
 
 const PROFILE_STRINGS: Partial<Record<LanguageCode, {
   adminBadge: string;
@@ -261,9 +312,120 @@ export const ProfilePage: React.FC = () => {
 
   const [name, setName] = useState(user ? user.name : 'Alexander Miller');
   const [country, setCountry] = useState(user ? user.country : 'Germany');
+  const [emailInput, setEmailInput] = useState(user?.email || 'tourist@safarai.com');
   const [voiceSpeed, setVoiceSpeed] = useState(1.0);
   const [voiceGender, setVoiceGender] = useState('female');
   const [savedSuccess, setSavedSuccess] = useState(false);
+
+  // Auto-generated Login & Password credentials (demo-persisted locally)
+  const credStorageKey = `safar_creds_${user?.email || 'guest'}`;
+  const [credentials, setCredentials] = useState<{ login: string; password: string }>(() => {
+    try {
+      const saved = localStorage.getItem(credStorageKey);
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignore
+    }
+    const derived = deriveProfileFromEmail(user?.email || 'tourist@safarai.com');
+    const initial = { login: derived.suggestedLogin, password: generateStrongPassword() };
+    try {
+      localStorage.setItem(credStorageKey, JSON.stringify(initial));
+    } catch {
+      // ignore
+    }
+    return initial;
+  });
+
+  const [showPassword, setShowPassword] = useState(false);
+  const [copiedField, setCopiedField] = useState<'login' | 'password' | null>(null);
+  const [oldLogin, setOldLogin] = useState('');
+  const [oldPassword, setOldPassword] = useState('');
+  const [newLogin, setNewLogin] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [credError, setCredError] = useState<string | null>(null);
+  const [credSuccess, setCredSuccess] = useState<string | null>(null);
+  const [resetSentMsg, setResetSentMsg] = useState<string | null>(null);
+
+  const handleAutoFillFromEmail = () => {
+    if (!emailInput.trim() || !emailInput.includes('@')) {
+      setCredError("To‘g‘ri email manzilini kiriting.");
+      return;
+    }
+    const derived = deriveProfileFromEmail(emailInput);
+    setName(derived.suggestedName);
+    if (derived.suggestedCountry) {
+      setCountry(derived.suggestedCountry);
+    }
+    const nextCreds = { login: derived.suggestedLogin, password: generateStrongPassword() };
+    setCredentials(nextCreds);
+    try {
+      localStorage.setItem(credStorageKey, JSON.stringify(nextCreds));
+    } catch {
+      // ignore
+    }
+    setCredError(null);
+    setCredSuccess("Email asosida ism, login va yangi parol yaratildi!");
+    setTimeout(() => setCredSuccess(null), 3500);
+  };
+
+  const handleCopyCred = async (field: 'login' | 'password', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleChangeCredentials = (e: React.FormEvent) => {
+    e.preventDefault();
+    setCredError(null);
+    setCredSuccess(null);
+
+    if (oldLogin.trim() !== credentials.login || oldPassword !== credentials.password) {
+      setCredError("Eski login yoki eski parol noto‘g‘ri kiritildi.");
+      return;
+    }
+    if (newLogin.trim().length < 4) {
+      setCredError("Yangi login kamida 4 ta belgidan iborat bo‘lishi kerak.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setCredError("Yangi parol kamida 8 ta belgidan iborat bo‘lishi kerak.");
+      return;
+    }
+
+    const updated = { login: newLogin.trim(), password: newPassword };
+    setCredentials(updated);
+    try {
+      localStorage.setItem(credStorageKey, JSON.stringify(updated));
+    } catch {
+      // ignore
+    }
+    setOldLogin('');
+    setOldPassword('');
+    setNewLogin('');
+    setNewPassword('');
+    setCredSuccess("Login va parol muvaffaqiyatli o‘zgartirildi!");
+    setTimeout(() => setCredSuccess(null), 3500);
+  };
+
+  const handleForgotPasswordReset = async () => {
+    setCredError(null);
+    setResetSentMsg(null);
+    const targetEmail = emailInput.trim() || user?.email;
+    if (!targetEmail || !targetEmail.includes('@')) {
+      setCredError("Parolni tiklash uchun to‘g‘ri email kiriting.");
+      return;
+    }
+    try {
+      await api.forgotPassword(targetEmail);
+    } catch {
+      // Ignore if backend email sender is not configured in dev
+    }
+    setResetSentMsg(`Parolni tiklash ko‘rsatmasi ${targetEmail} manziliga yuborish uchun navbatga qo‘yildi.`);
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -505,21 +667,33 @@ export const ProfilePage: React.FC = () => {
               <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '6px' }}>
                 {tProf.email}
               </label>
-              <input
-                type="email"
-                disabled
-                value={user?.email || 'traveler@safar.ai'}
-                style={{
-                  width: '100%',
-                  background: 'rgba(255,255,255,0.02)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: '12px 14px',
-                  color: 'var(--text-muted)',
-                  fontSize: '14px',
-                  cursor: 'not-allowed'
-                }}
-              />
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <input
+                  type="email"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="name@gmail.com"
+                  style={{
+                    flex: 1,
+                    background: 'rgba(255,255,255,0.05)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-md)',
+                    padding: '12px 14px',
+                    color: '#fff',
+                    fontSize: '14px',
+                    outline: 'none'
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleAutoFillFromEmail}
+                  className="btn-secondary"
+                  style={{ padding: '0 12px', fontSize: '12px', whiteSpace: 'nowrap', gap: '5px' }}
+                  title="Email asosida ism va login/parol yaratish"
+                >
+                  <RefreshCw size={13} /> Avto-yaratish
+                </button>
+              </div>
             </div>
 
             <div>
@@ -545,84 +719,31 @@ export const ProfilePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Preferred Language Switcher */}
-          <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '6px' }}>
-              {tProf.appLanguage}
-            </label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Globe size={18} color="var(--accent-turquoise)" />
-              <select
-                value={currentLanguage}
-                onChange={(e) => setLanguage(e.target.value as any)}
-                style={{
-                  width: '100%',
-                  background: '#0D1630',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: '12px 14px',
-                  color: '#fff',
-                  fontSize: '14px',
-                  outline: 'none'
-                }}
-              >
-                {languages.map((l) => (
-                  <option key={l.code} value={l.code} style={{ background: '#0D1630', color: '#fff' }}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
+          {resetSentMsg && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 12px', borderRadius: '10px', background: 'rgba(56, 189, 248, 0.14)', border: '1px solid rgba(56, 189, 248, 0.4)', color: '#bae6fd', fontSize: '12.5px' }}>
+              <Mail size={15} color="#38bdf8" /> {resetSentMsg}
             </div>
-          </div>
+          )}
 
-          {/* Voice Preferences */}
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '20px', marginTop: '10px' }}>
-            <h3 style={{ fontSize: '16px', color: '#fff', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Volume2 size={18} color="var(--accent-gold)" /> {tProf.voiceSettings}
-            </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginTop: '10px' }}>
+            <button
+              type="button"
+              onClick={() => void handleForgotPasswordReset()}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#38BDF8',
+                fontSize: '13.5px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <Mail size={15} /> Parolni unutdingizmi?
+            </button>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>
-                  {tProf.voiceSpeed} ({voiceSpeed}x)
-                </label>
-                <input
-                  type="range"
-                  min="0.75"
-                  max="1.5"
-                  step="0.25"
-                  value={voiceSpeed}
-                  onChange={(e) => setVoiceSpeed(parseFloat(e.target.value))}
-                  style={{ width: '100%', accentColor: 'var(--accent-turquoise)' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>
-                  {tProf.voiceGender}
-                </label>
-                <select
-                  value={voiceGender}
-                  onChange={(e) => setVoiceGender(e.target.value)}
-                  style={{
-                    width: '100%',
-                    background: '#0D1630',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: 'var(--radius-md)',
-                    padding: '10px 14px',
-                    color: '#fff',
-                    fontSize: '13px',
-                    outline: 'none'
-                  }}
-                >
-                  <option value="female">{tProf.female}</option>
-                  <option value="male">{tProf.male}</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
             <button
               type="submit"
               className="btn-primary"

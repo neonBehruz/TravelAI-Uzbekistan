@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { speakTextUnified } from '../services/voiceTts';
 import {
   ShieldAlert,
   PhoneCall,
@@ -314,12 +315,7 @@ export const EmergencySosPage: React.FC = () => {
   const phrases = MEDICAL_PHRASES[currentLanguage] || MEDICAL_PHRASES.uz!;
 
   const speakPhrase = (text: string) => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = 0.9;
-      window.speechSynthesis.speak(u);
-    }
+    void speakTextUnified(text, 'uz');
   };
 
   const filteredEmbassies = EMBASSIES.filter(e =>
@@ -386,46 +382,6 @@ export const EmergencySosPage: React.FC = () => {
                 <PhoneCall size={20} />
               </div>
             </a>
-          ))}
-        </div>
-      </div>
-
-      {/* Essential Medical & Police Phrases */}
-      <div>
-        <h2 style={{ fontSize: '18px', color: '#fff', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <HeartPulse size={18} color="#EF4444" /> {tSos.medicalPhrasesTitle}
-        </h2>
-
-        <div className="glass-panel" style={{ borderRadius: 'var(--radius-lg)', padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {phrases.map((phrase, idx) => (
-            <div
-              key={idx}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '12px 16px',
-                borderRadius: 'var(--radius-md)',
-                background: 'rgba(255,255,255,0.02)',
-                border: '1px solid var(--border-subtle)',
-                gap: '12px'
-              }}
-            >
-              <div>
-                <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#fff' }}>"{phrase.uz}"</div>
-                <div style={{ fontSize: '12px', color: 'var(--text-turquoise)', marginTop: '2px' }}>Talaffuz: {phrase.phonetic}</div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>{phrase.translated}</div>
-              </div>
-
-              <button
-                onClick={() => speakPhrase(phrase.uz)}
-                className="btn-secondary"
-                style={{ width: '38px', height: '38px', padding: 0, borderRadius: '50%', flexShrink: 0 }}
-                title="Ovoz chiqarib o'qish"
-              >
-                <Volume2 size={16} />
-              </button>
-            </div>
           ))}
         </div>
       </div>

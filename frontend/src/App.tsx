@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { ENABLE_AI_GUIDE, ENABLE_DESTINATIONS } from './config/features';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { LocationProvider } from './context/LocationContext';
@@ -27,6 +28,8 @@ import { AdminPage } from './pages/AdminPage';
 
 import { BazaarCalculatorPage } from './pages/BazaarCalculatorPage';
 import { GastronomyPlovPage } from './pages/GastronomyPlovPage';
+import { GastronomyDishDetailPage } from './pages/GastronomyDishDetailPage';
+import { OfflineStatusPage } from './pages/OfflineStatusPage';
 import { TransportTrainPage } from './pages/TransportTrainPage';
 import { EmergencySosPage } from './pages/EmergencySosPage';
 import { HotelsStaysPage } from './pages/HotelsStaysPage';
@@ -40,18 +43,66 @@ import { MobileSimulatorShell } from './components/MobileSimulatorShell';
 import { StartupAnimation } from './components/StartupAnimation';
 import { AiTripPlan, AiTripActivity } from './types';
 
-const parseHash = () => {
-  const hash = (typeof window !== 'undefined' ? window.location.hash : '').replace(/^#\/?/, '');
-  if (!hash) return { tab: '', params: {} as Record<string, string> };
-  const [tabPart, queryPart] = hash.split('?');
+const PUBLIC_TABS = new Set(['landing', 'login', 'register', 'onboarding']);
+
+const parseLocation = () => {
+  if (typeof window === 'undefined') return { tab: '', params: {} as Record<string, string> };
+
   const params: Record<string, string> = {};
+  const searchParams = new URLSearchParams(window.location.search);
+  searchParams.forEach((value, key) => {
+    params[key] = value;
+  });
+
+  // 1. Prefer clean pathname (/tourist/dashboard, /admin/diagnostics, /landing)
+  const pathname = window.location.pathname.replace(/^\/+|\/+$/g, '');
+  if (pathname) {
+    if (pathname.startsWith('tourist/')) {
+      return { tab: pathname.slice('tourist/'.length) || 'dashboard', params };
+    }
+    if (pathname === 'tourist') {
+      return { tab: 'dashboard', params };
+    }
+    if (pathname.startsWith('admin/')) {
+      const view = pathname.slice('admin/'.length);
+      if (view) params.view = view;
+      return { tab: 'admin', params };
+    }
+    if (pathname === 'admin') {
+      return { tab: 'admin', params };
+    }
+    return { tab: pathname, params };
+  }
+
+  // 2. Backwards compatibility for hash URLs (#landing, #dashboard, #admin?view=...)
+  const hash = (window.location.hash || '').replace(/^#\/?/, '');
+  if (!hash) return { tab: '', params };
+  const [tabPart, queryPart] = hash.split('?');
   if (queryPart) {
-    const searchParams = new URLSearchParams(queryPart);
-    searchParams.forEach((value, key) => {
+    const hashParams = new URLSearchParams(queryPart);
+    hashParams.forEach((value, key) => {
       params[key] = value;
     });
   }
   return { tab: tabPart || '', params };
+};
+
+const buildRouteUrl = (tab: string, params?: Record<string, any>) => {
+  let path = '/';
+  if (PUBLIC_TABS.has(tab)) {
+    path = `/${tab}`;
+  } else if (tab === 'admin') {
+    const view = params?.view;
+    path = view && view !== 'analytics' ? `/admin/${view}` : '/admin';
+  } else {
+    path = `/tourist/${tab}`;
+  }
+
+  const queryParts: string[] = [];
+  if (params?.id) queryParts.push(`id=${encodeURIComponent(params.id)}`);
+  if (params?.city) queryParts.push(`city=${encodeURIComponent(params.city)}`);
+  const query = queryParts.length > 0 ? `?${queryParts.join('&')}` : '';
+  return `${path}${query}`;
 };
 
 const MainLayout: React.FC = () => {
@@ -61,17 +112,39 @@ const MainLayout: React.FC = () => {
   });
 
   const [currentTab, setCurrentTab] = useState<string>(() => {
-    const initial = parseHash();
+    const initial = parseLocation();
     if (initial.tab) return initial.tab;
     return 'landing';
   });
 
   const [activePlan, setActivePlan] = useState<AiTripPlan | null>(null);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string>(() => {
-    return parseHash().params.id || 'p1';
+    return parseLocation().params.id || 'p1';
+  });
+  const [selectedDishId, setSelectedDishId] = useState<string>(() => {
+    return parseLocation().params.id || 'sirdaryo-fried-fish';
+  });
+  const [selectedDishCity, setSelectedDishCity] = useState<string | undefined>(() => {
+    return parseLocation().params.city;
   });
   const [routeActivities, setRouteActivities] = useState<AiTripActivity[] | undefined>(undefined);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isOffline, setIsOffline] = useState<boolean>(() => typeof navigator !== 'undefined' ? !navigator.onLine : false);
+
+  useEffect(() => {
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
+    const handleOnline = () => {
+      setIsOffline(false);
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, []);
 
   const handleNavigate = useCallback((tab: string, params?: any, replace = false) => {
     let targetTab = tab;
@@ -80,27 +153,41 @@ const MainLayout: React.FC = () => {
     }
     if (params?.id) {
       setSelectedPlaceId(params.id);
+      if (targetTab === 'gastronomy/details') {
+        setSelectedDishId(params.id);
+      }
+    }
+    if (params?.city && targetTab === 'gastronomy/details') {
+      setSelectedDishCity(params.city);
     }
     setCurrentTab(targetTab);
 
-    const queryStr = params?.id ? `?id=${params.id}` : '';
-    const newHash = `#${targetTab}${queryStr}`;
-    if (window.location.hash !== newHash) {
+    const newUrl = buildRouteUrl(targetTab, params);
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (currentUrl !== newUrl || window.location.hash) {
       if (replace) {
-        window.history.replaceState({ tab: targetTab, params }, '', newHash);
+        window.history.replaceState({ tab: targetTab, params }, '', newUrl);
       } else {
-        window.history.pushState({ tab: targetTab, params }, '', newHash);
+        window.history.pushState({ tab: targetTab, params }, '', newUrl);
       }
+      // Notify listeners (e.g. AdminPage view sync)
+      window.dispatchEvent(new PopStateEvent('popstate'));
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [user?.role]);
 
   useEffect(() => {
     const onLocationChange = () => {
-      const { tab, params } = parseHash();
+      const { tab, params } = parseLocation();
       if (tab) {
         if (params.id) {
           setSelectedPlaceId(params.id);
+          if (tab === 'gastronomy/details') {
+            setSelectedDishId(params.id);
+          }
+        }
+        if (params.city && tab === 'gastronomy/details') {
+          setSelectedDishCity(params.city);
         }
         setCurrentTab(tab);
       } else {
@@ -111,9 +198,13 @@ const MainLayout: React.FC = () => {
     window.addEventListener('popstate', onLocationChange);
     window.addEventListener('hashchange', onLocationChange);
 
-    // If no hash currently exists (initial visit via root link), default to #landing
-    if (!window.location.hash) {
-      window.history.replaceState({ tab: 'landing' }, '', '#landing');
+    // Normalize initial root or legacy hash URL to clean path
+    const initial = parseLocation();
+    const initialTab = initial.tab || 'landing';
+    const cleanInitialUrl = buildRouteUrl(initialTab, initial.params);
+    const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (currentFull !== cleanInitialUrl) {
+      window.history.replaceState({ tab: initialTab, params: initial.params }, '', cleanInitialUrl);
     }
 
     return () => {
@@ -136,6 +227,18 @@ const MainLayout: React.FC = () => {
     setRouteActivities(activities);
     handleNavigate('map');
   };
+
+  if (isOffline) {
+    return (
+      <OfflineStatusPage
+        onRetry={() => {
+          if (navigator.onLine) {
+            setIsOffline(false);
+          }
+        }}
+      />
+    );
+  }
 
   if (currentTab === 'landing') {
     return (
@@ -243,7 +346,11 @@ const MainLayout: React.FC = () => {
             />
           )}
 
-          {currentTab === 'ai-guide' && <AiGuidePage onNavigate={handleNavigate} />}
+          {currentTab === 'ai-guide' && (
+            ENABLE_AI_GUIDE
+              ? <AiGuidePage onNavigate={handleNavigate} />
+              : <DashboardPage onNavigate={handleNavigate} />
+          )}
 
           {currentTab === 'scan-place' && (
             <ScanPlacePage onNavigatePlace={(placeId) => handleNavigate('place-detail', { id: placeId })} />
@@ -253,7 +360,28 @@ const MainLayout: React.FC = () => {
 
           {currentTab === 'bazaar-calculator' && <BazaarCalculatorPage />}
 
-          {currentTab === 'gastronomy' && <GastronomyPlovPage onOpenMap={() => handleNavigate('map')} />}
+          {currentTab === 'gastronomy' && (
+            <GastronomyPlovPage
+              onOpenMap={() => handleNavigate('map')}
+              onOpenDishDetails={(dishId, city) => handleNavigate('gastronomy/details', { id: dishId, city })}
+            />
+          )}
+
+          {currentTab === 'gastronomy/details' && (
+            <GastronomyDishDetailPage
+              dishId={selectedDishId}
+              city={selectedDishCity}
+              onBack={() => handleNavigate('gastronomy')}
+              onOpenMap={() => handleNavigate('map')}
+            />
+          )}
+
+          {currentTab === 'offline' && (
+            <OfflineStatusPage
+              isPreview
+              onBack={() => handleNavigate('dashboard')}
+            />
+          )}
 
           {currentTab === 'hotels' && <HotelsStaysPage />}
 
@@ -269,7 +397,9 @@ const MainLayout: React.FC = () => {
           )}
 
           {currentTab === 'destinations' && (
-            <DestinationsPage onSelectCity={() => handleNavigate('dashboard')} />
+            ENABLE_DESTINATIONS
+              ? <DestinationsPage onSelectCity={() => handleNavigate('dashboard')} />
+              : <DashboardPage onNavigate={handleNavigate} />
           )}
 
           {currentTab === 'place-detail' && (

@@ -1,4 +1,5 @@
 import React from 'react';
+import { ENABLE_AI_GUIDE } from '../config/features';
 import {
   Compass,
   Sparkles,
@@ -25,7 +26,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const navItems = [
     { id: 'dashboard', label: 'Bosh sahifa', icon: Compass },
     { id: 'plan-trip', label: 'Reja', icon: Sparkles },
-    { id: 'ai-guide', label: 'AI Gid', icon: Bot, badge: 'AI' },
+    ...(ENABLE_AI_GUIDE ? [{ id: 'ai-guide', label: 'AI Gid', icon: Bot, badge: 'AI' }] : []),
     { id: 'map', label: 'Xarita', icon: MapPin },
     { id: 'budget-tracker', label: 'Byudjet', icon: Wallet }
   ];

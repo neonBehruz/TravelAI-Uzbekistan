@@ -1,8 +1,9 @@
 // Safar AI Offline & Native APK Service Worker
-const CACHE_NAME = 'safar-ai-v2.1.0';
+const CACHE_NAME = 'safar-ai-v2.2.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
+  '/offline.html',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icons.svg'
@@ -31,19 +32,30 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Pass through non-GET and API calls gracefully
   if (event.request.method !== 'GET') return;
-  
+
   if (event.request.url.includes('/api/')) {
-    // Network first with fallback
     event.respondWith(
       fetch(event.request).catch(() => {
-        return new Response(JSON.stringify({ 
-          success: false, 
-          message: 'Offline rejim: Internet aloqasi yo\'q.' 
+        return new Response(JSON.stringify({
+          success: false,
+          isLive: false,
+          message: 'Offline rejim: Internet aloqasi yo\'q.'
         }), {
+          status: 503,
           headers: { 'Content-Type': 'application/json' }
         });
+      })
+    );
+    return;
+  }
+
+  // Document navigation: network first, fallback to cached page or /offline.html
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request).catch(async () => {
+        const cachedPage = await caches.match('/index.html');
+        return cachedPage || (await caches.match('/offline.html'));
       })
     );
     return;

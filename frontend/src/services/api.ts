@@ -1104,87 +1104,101 @@ export const api = {
     language: string = 'en',
     contextPlace?: string,
     persona: string = 'guide',
-    history?: { role: string; content: string }[]
+    history?: { role: string; content: string }[],
+    provider: string = 'gemini'
   ) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35000);
+
     try {
       const res = await fetch(`${API_BASE_URL}/ai/chat`, {
         method: 'POST',
         headers: getHeaders(),
+        signal: controller.signal,
         body: JSON.stringify({
           message,
           language,
           contextPlaceName: contextPlace,
           persona,
-          history
+          history,
+          provider
         })
       });
+      clearTimeout(timeoutId);
       if (res.ok) return await res.json();
-    } catch (e) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData?.error || errData?.message || `AI server xatosi (${res.status})`);
+    } catch (e: any) {
+      clearTimeout(timeoutId);
       console.warn('API chat error:', e);
+      throw new Error(
+        e?.name === 'AbortError'
+          ? "AI javobi kechikdi. Iltimos, qayta urinib ko'ring."
+          : (e?.message || "AI xizmatiga ulanib bo'lmadi. Server ishlayotganini tekshiring.")
+      );
     }
-    const m = (message || '').toLowerCase().trim();
-    if (m === 'salom' || m.startsWith('salom') || m.includes('assalom') || m === 'hi' || m === 'hello' || m.includes('privet') || m.includes('привет')) {
-      return {
-        reply: "Assalomu alaykum! Xush kelibsiz. 😊\n\nMen Safar AI — sizning shaxsiy aqlli sayohat yo'riqchingizman. O'zbekistonning barcha 14 ta viloyati, Samarqand, Buxoro, Xiva va Toshkent bo'yicha qanday yordam bera olaman?",
-        language,
-        suggestedFollowUps: ['Samarqanddagi eng mashhur 5 ta joy', 'Eng mazali Samarqand oshi qayerda?', 'Afrosiyob poyezd chiptasini olish']
-      };
-    }
-    return {
-      reply: `O'zbekiston bo'yicha sayohatingizda sizga yordam berishga tayyorman! 🌍\n\n• Tarixiy obidalar (Samarqand Registoni, Buxoro Minorai Kaloni, Xiva)\n• Milliy taomlar (Samarqand oshi, Toshkent to'y oshi, Somsa)\n• Logistika (Afrosiyob poyezdlari, taksi va mehmonxonalar)\n\nIstalgan savolingizni berishingiz mumkin!`,
-      language,
-      suggestedFollowUps: ['Samarqand va Buxoroga 3 kunlik marshrut', 'Eng mazali Samarqand oshi qayerda?', 'Toshkent metropoliteni tarixi']
-    };
   },
 
   async translateText(text: string, source: string, target: string) {
-    // 1. Try Backend Web API
+    const cleanText = (text || '').trim();
+    if (!cleanText) {
+      throw new Error('Tarjima uchun matn kiriting.');
+    }
+
+    // 1. Try Backend Web API (uses MyMemory + Gemini + Phrasebook)
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
     try {
       const res = await fetch(`${API_BASE_URL}/ai/translate`, {
         method: 'POST',
         headers: getHeaders(),
-        body: JSON.stringify({ text, sourceLanguage: source, targetLanguage: target })
+        signal: controller.signal,
+        body: JSON.stringify({ text: cleanText, sourceLanguage: source, targetLanguage: target })
       });
+      clearTimeout(timeoutId);
+
       if (res.ok) {
         const data = await res.json();
-        if (data.translatedText && !data.translatedText.startsWith('Iltimos, tarjima qiling')) {
+        if (
+          data?.translatedText &&
+          (source === target || data.translatedText.trim().toLowerCase() !== cleanText.toLowerCase())
+        ) {
           return data;
         }
       }
     } catch (e) {
-      console.warn('Backend translate API error, using direct neural engine:', e);
+      clearTimeout(timeoutId);
+      console.warn('Backend translate API error:', e);
     }
 
-    // 2. Direct Real-Time Neural Translation API
-    try {
-      const neuralUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${source}|${target}`;
-      const nRes = await fetch(neuralUrl);
-      if (nRes.ok) {
-        const nData = await nRes.json();
-        if (nData?.responseData?.translatedText) {
-          const parser = new DOMParser();
-          const dom = parser.parseFromString(`<!doctype html><body>${nData.responseData.translatedText}`, 'text/html');
-          const trans = dom.body.textContent || nData.responseData.translatedText;
-          return {
-            originalText: text,
-            translatedText: trans,
-            sourceLanguage: source,
-            targetLanguage: target,
-            phoneticPronunciation: `Pronounce: ${trans}`
-          };
+    // 2. Direct MyMemory fallback if explicit source != auto
+    if (source !== 'auto' && source !== target) {
+      try {
+        const nRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(cleanText)}&langpair=${source}|${target}`);
+        if (nRes.ok) {
+          const nData = await nRes.json();
+          const rawTrans = nData?.responseData?.translatedText;
+          if (rawTrans) {
+            const parser = new DOMParser();
+            const dom = parser.parseFromString(`<!doctype html><body>${rawTrans}`, 'text/html');
+            const trans = (dom.body.textContent || rawTrans).trim();
+            if (trans && trans.toLowerCase() !== cleanText.toLowerCase()) {
+              return {
+                originalText: cleanText,
+                translatedText: trans,
+                sourceLanguage: source,
+                targetLanguage: target,
+                phoneticPronunciation: `Pronounce: ${trans}`
+              };
+            }
+          }
         }
+      } catch {
+        // Handled below
       }
-    } catch (err) {
-      console.warn('Neural engine fallback error:', err);
     }
 
-    return {
-      originalText: text,
-      translatedText: text,
-      sourceLanguage: source,
-      targetLanguage: target,
-      phoneticPronunciation: text
-    };
+    throw new Error("Tarjima xizmati vaqtincha javob bermadi. Qayta urinib ko'ring.");
   },
 
   async recognizeVision(lat?: number, lon?: number) {
@@ -1300,51 +1314,102 @@ export const api = {
     return null;
   },
 
+  async getLiveUsdRate(): Promise<{
+    code: string;
+    officialRate: number;
+    bestBuyRate: number;
+    bestSellRate: number;
+    lastCheckedUtc: string;
+    lastChangedUtc: string;
+    source: string;
+    isLive: boolean;
+    errorMessage?: string | null;
+  } | null> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/currency/usd`, { cache: 'no-store' });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('API live USD rate error:', e);
+    }
+    return null;
+  },
+
+  async getLiveCurrencyRates(): Promise<{
+    isLive: boolean;
+    source: string;
+    lastCheckedUtc: string;
+    lastSuccessUtc: string | null;
+    errorMessage?: string | null;
+    rates: Array<{
+      code: string;
+      name: string;
+      rate: number;
+      diff: number;
+      trend: string;
+      date: string;
+      isLive: boolean;
+    }>;
+  } | null> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/currency/rates`, { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      if (res.ok || data) return data;
+    } catch (e) {
+      console.warn('API live currency rates error:', e);
+    }
+    return null;
+  },
+
+  async refreshCurrencyRates() {
+    const res = await fetch(`${API_BASE_URL}/currency/refresh`, { method: 'POST' });
+    return await res.json();
+  },
+
+  async getLiveNews(force = false): Promise<{
+    isLive: boolean;
+    isStale: boolean;
+    lastUpdatedUtc: string;
+    errorMessage?: string | null;
+    items: Array<{
+      id: string;
+      title: string;
+      summary: string;
+      source: string;
+      url: string;
+      publishedAt: string;
+      category: string;
+      imageUrl?: string | null;
+    }>;
+  } | null> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/news${force ? '?force=true' : ''}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      if (res.ok || data) return data;
+    } catch (e) {
+      console.warn('API live news error:', e);
+    }
+    return null;
+  },
+
   async getAdminStats(): Promise<AdminStats> {
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/dashboard`, { headers: getHeaders() });
+      const res = await fetch(`${API_BASE_URL}/admin/dashboard`, { headers: getHeaders(), cache: 'no-store' });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('API admin stats error:', e);
     }
     return {
-      totalUsers: 1420,
-      activeTourists: 384,
-      totalTripsGenerated: 2190,
-      totalAiRequests: 18450,
-      totalDestinations: 4,
-      totalPlaces: 12,
-      totalRevenueUzs: 48500000,
-      touristCountries: [
-        { country: 'Germany', count: 340, percentage: 28.5 },
-        { country: 'United Kingdom', count: 220, percentage: 18.3 },
-        { country: 'United States', count: 190, percentage: 15.8 },
-        { country: 'France', count: 150, percentage: 12.5 },
-        { country: 'Turkey', count: 140, percentage: 11.7 },
-        { country: 'Japan', count: 90, percentage: 7.5 },
-        { country: 'South Korea', count: 70, percentage: 5.7 }
-      ],
-      topVisitedPlaces: [
-        { name: 'Registan Square', city: 'Samarkand', visitCount: 4120, rating: 4.98 },
-        { name: 'Shah-i-Zinda', city: 'Samarkand', visitCount: 3240, rating: 4.97 },
-        { name: 'Gur-e-Amir Mausoleum', city: 'Samarkand', visitCount: 2890, rating: 4.94 },
-        { name: 'Siyob Bazaar', city: 'Samarkand', visitCount: 2750, rating: 4.91 },
-        { name: 'Konigil Silk Paper Mill', city: 'Samarkand', visitCount: 1980, rating: 4.93 }
-      ],
-      languageDistribution: [
-        { language: 'English', code: 'en', requestCount: 8450 },
-        { language: 'Russian', code: 'ru', requestCount: 3890 },
-        { language: 'Uzbek', code: 'uz', requestCount: 2640 },
-        { language: 'German', code: 'de', requestCount: 1430 },
-        { language: 'French', code: 'fr', requestCount: 1110 },
-        { language: 'Turkish', code: 'tr', requestCount: 990 }
-      ],
-      activityTimeline: [
-        { month: 'May', users: 340, trips: 120, aiCalls: 2450 },
-        { month: 'Jun', users: 520, trips: 230, aiCalls: 4890 },
-        { month: 'Jul', users: 780, trips: 410, aiCalls: 8920 },
-        { month: 'Aug', users: 1150, trips: 680, aiCalls: 14200 }
-      ]
+      totalUsers: 0,
+      activeTourists: 0,
+      totalTripsGenerated: 0,
+      totalAiRequests: 0,
+      totalDestinations: 0,
+      totalPlaces: 0,
+      totalRevenueUzs: 0,
+      touristCountries: [],
+      topVisitedPlaces: [],
+      languageDistribution: [],
+      activityTimeline: []
     };
   }
 };

@@ -1,7 +1,9 @@
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using SafarAi.Core.DTOs;
 using SafarAi.Core.Entities;
 using SafarAi.Core.Interfaces;
@@ -12,7 +14,8 @@ namespace SafarAi.Services.AI;
 public class AiTranslationService : IAITranslationService
 {
     private readonly ApplicationDbContext _dbContext;
-    private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private readonly IConfiguration _configuration;
+    private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(15) };
 
     private static readonly Dictionary<string, Dictionary<string, (string translation, string phonetic)>> PhraseBook = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -83,49 +86,88 @@ public class AiTranslationService : IAITranslationService
         }
     };
 
-    public AiTranslationService(ApplicationDbContext dbContext)
+    public AiTranslationService(ApplicationDbContext dbContext, IConfiguration configuration)
     {
         _dbContext = dbContext;
+        _configuration = configuration;
     }
 
     public async Task<AiTranslationResponseDto> TranslateAsync(AiTranslationRequestDto request, Guid? userId = null)
     {
-        var cleanText = request.Text.Trim().ToLower().TrimEnd('?', '.', '!', ',');
-        var source = request.SourceLanguage.ToLower();
-        var target = request.TargetLanguage.ToLower();
+        var rawText = (request.Text ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            throw new ArgumentException("Tarjima uchun matn kiritilmadi.");
+        }
+
+        var cleanText = rawText.ToLowerInvariant().TrimEnd('?', '.', '!', ',');
+        var source = string.IsNullOrWhiteSpace(request.SourceLanguage) ? "auto" : request.SourceLanguage.Trim().ToLowerInvariant();
+        var target = string.IsNullOrWhiteSpace(request.TargetLanguage) ? "uz" : request.TargetLanguage.Trim().ToLowerInvariant();
+        var detectedSource = source;
+
+        if (source != "auto" && source == target)
+        {
+            return new AiTranslationResponseDto(rawText, rawText, source, target, GeneratePhonetic(rawText, target));
+        }
 
         string translatedText = string.Empty;
         string? phonetic = null;
 
-        // 1. Direct dictionary match
+        // 1. Direct phrasebook match
         if (PhraseBook.TryGetValue(cleanText, out var dict) && dict.TryGetValue(target, out var val))
         {
             translatedText = val.translation;
             phonetic = val.phonetic;
         }
 
-        // 2. Real-time Neural Translation Engine API
+        // 2. Fast MyMemory Neural Translation when explicit source != auto
+        if (string.IsNullOrEmpty(translatedText) && source != "auto")
+        {
+            translatedText = await TryMyMemoryAsync(rawText, source, target) ?? string.Empty;
+        }
+
+        // 3. Gemini AI Neural Translation (handles auto-detect + nuanced Uzbek/Russian/English)
         if (string.IsNullOrEmpty(translatedText))
         {
-            try
+            var geminiKey = _configuration["AiProvider:GeminiApiKey"]
+                ?? _configuration["AiProvider:ApiKey"]
+                ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+
+            if (!string.IsNullOrWhiteSpace(geminiKey))
             {
-                var url = $"https://api.mymemory.translated.net/get?q={Uri.EscapeDataString(request.Text)}&langpair={source}|{target}";
-                var response = await _httpClient.GetFromJsonAsync<MyMemoryResponse>(url);
-                if (response?.ResponseData != null && !string.IsNullOrWhiteSpace(response.ResponseData.TranslatedText))
+                var gemResult = await TranslateWithGeminiAsync(geminiKey, rawText, source, target);
+                if (gemResult != null)
                 {
-                    translatedText = System.Net.WebUtility.HtmlDecode(response.ResponseData.TranslatedText);
+                    translatedText = gemResult.Value.Translated;
+                    phonetic = gemResult.Value.Phonetic;
+                    if (!string.IsNullOrWhiteSpace(gemResult.Value.DetectedSource))
+                    {
+                        detectedSource = gemResult.Value.DetectedSource;
+                    }
                 }
-            }
-            catch
-            {
-                // Fallback to contextual rules
             }
         }
 
-        // 3. Fallback to contextual heuristic if network is unreachable
-        if (string.IsNullOrEmpty(translatedText))
+        // 4. MyMemory fallback for auto-detect if Gemini was unavailable
+        if (string.IsNullOrEmpty(translatedText) && source == "auto")
         {
-            translatedText = GenerateContextualTranslation(request.Text, source, target);
+            var effectiveSource = GuessSourceLanguage(rawText, target);
+            if (effectiveSource != target)
+            {
+                var mm = await TryMyMemoryAsync(rawText, effectiveSource, target);
+                if (!string.IsNullOrEmpty(mm))
+                {
+                    translatedText = mm;
+                    detectedSource = effectiveSource;
+                }
+            }
+        }
+
+        // Never return original untranslated text as a successful translation when languages differ
+        if (string.IsNullOrWhiteSpace(translatedText) ||
+            (detectedSource != target && string.Equals(translatedText.Trim(), rawText, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException("Tarjima xizmati hozircha javob bermadi. Iltimos, qayta urinib ko'ring.");
         }
 
         if (string.IsNullOrEmpty(phonetic))
@@ -139,9 +181,9 @@ public class AiTranslationService : IAITranslationService
             _dbContext.TranslationHistories.Add(new TranslationHistory
             {
                 UserId = userId,
-                SourceLanguage = request.SourceLanguage,
+                SourceLanguage = detectedSource,
                 TargetLanguage = request.TargetLanguage,
-                OriginalText = request.Text,
+                OriginalText = rawText,
                 TranslatedText = translatedText
             });
             await _dbContext.SaveChangesAsync();
@@ -152,26 +194,103 @@ public class AiTranslationService : IAITranslationService
         }
 
         return new AiTranslationResponseDto(
-            OriginalText: request.Text,
+            OriginalText: rawText,
             TranslatedText: translatedText,
-            SourceLanguage: request.SourceLanguage,
+            SourceLanguage: detectedSource,
             TargetLanguage: request.TargetLanguage,
             PhoneticPronunciation: phonetic
         );
     }
 
-    private static string GenerateContextualTranslation(string text, string source, string target)
+    private async Task<(string Translated, string? Phonetic, string? DetectedSource)?> TranslateWithGeminiAsync(
+        string apiKey, string text, string source, string target)
     {
-        if (target == "uz")
+        var configuredModel = _configuration["AiProvider:ModelName"];
+        if (string.IsNullOrWhiteSpace(configuredModel) || configuredModel.Contains("3.8"))
         {
-            if (text.Contains("ticket", StringComparison.OrdinalIgnoreCase)) return "Chipta qancha turadi?";
-            if (text.Contains("taxi", StringComparison.OrdinalIgnoreCase)) return "Registon maydoniga taksi kerak.";
-            if (text.Contains("water", StringComparison.OrdinalIgnoreCase)) return "Iltimos, menga suv bering.";
-            if (text.Contains("people", StringComparison.OrdinalIgnoreCase)) return "Bu yil qancha odam keldi?";
-            if (text.Contains("food", StringComparison.OrdinalIgnoreCase) || text.Contains("eat", StringComparison.OrdinalIgnoreCase)) return "Bu yerda qayerda ovqatlansa bo'ladi?";
-            return text;
+            configuredModel = "gemini-flash-latest";
         }
-        return text;
+        var models = new[] { configuredModel, "gemini-flash-latest", "gemini-flash-lite-latest" }
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(2);
+
+        var sourceHint = source == "auto" ? "auto-detect the source language" : $"source language code '{source}'";
+        var prompt =
+            $"Translate the following text from {sourceHint} into target language code '{target}'. " +
+            "Return ONLY valid JSON with keys: \"detectedSource\" (ISO 639-1 code like uz, ru, en, tr, etc.), " +
+            "\"translatedText\" (accurate natural translation), and \"phonetic\" (short Latin phonetic pronunciation guide). " +
+            "Do not include markdown code fences.\n\nText:\n" + text;
+
+        var body = JsonSerializer.Serialize(new
+        {
+            contents = new[] { new { role = "user", parts = new[] { new { text = prompt } } } },
+            generationConfig = new { temperature = 0.2, maxOutputTokens = 600, responseMimeType = "application/json" }
+        });
+
+        foreach (var model in models)
+        {
+            try
+            {
+                var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey.Trim()}";
+                using var req = new HttpRequestMessage(HttpMethod.Post, url);
+                req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var res = await _httpClient.SendAsync(req, cts.Token);
+                if (!res.IsSuccessStatusCode) continue;
+
+                var json = await res.Content.ReadAsStringAsync(cts.Token);
+                using var doc = JsonDocument.Parse(json);
+                var rawOut = doc.RootElement.GetProperty("candidates")[0].GetProperty("content").GetProperty("parts")[0].GetProperty("text").GetString()?.Trim();
+                if (string.IsNullOrWhiteSpace(rawOut)) continue;
+
+                rawOut = Regex.Replace(rawOut, @"^```(?:json)?\s*|\s*```$", "", RegexOptions.Multiline).Trim();
+                using var parsed = JsonDocument.Parse(rawOut);
+                var translated = parsed.RootElement.TryGetProperty("translatedText", out var tProp) ? tProp.GetString()?.Trim() : null;
+                var phonetic = parsed.RootElement.TryGetProperty("phonetic", out var pProp) ? pProp.GetString()?.Trim() : null;
+                var detected = parsed.RootElement.TryGetProperty("detectedSource", out var dProp) ? dProp.GetString()?.Trim().ToLowerInvariant() : null;
+
+                if (!string.IsNullOrWhiteSpace(translated))
+                {
+                    return (translated, phonetic, detected);
+                }
+            }
+            catch
+            {
+                // Try next model
+            }
+        }
+        return null;
+    }
+
+    private static async Task<string?> TryMyMemoryAsync(string rawText, string source, string target)
+    {
+        try
+        {
+            var url = $"https://api.mymemory.translated.net/get?q={Uri.EscapeDataString(rawText)}&langpair={source}|{target}";
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var response = await _httpClient.GetFromJsonAsync<MyMemoryResponse>(url, cts.Token);
+            if (response?.ResponseData != null && !string.IsNullOrWhiteSpace(response.ResponseData.TranslatedText))
+            {
+                var candidate = System.Net.WebUtility.HtmlDecode(response.ResponseData.TranslatedText).Trim();
+                if (!string.Equals(candidate, rawText, StringComparison.OrdinalIgnoreCase))
+                {
+                    return candidate;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore and fall back
+        }
+        return null;
+    }
+
+    private static string GuessSourceLanguage(string text, string target)
+    {
+        if (Regex.IsMatch(text, @"\p{IsCyrillic}")) return "ru";
+        if (Regex.IsMatch(text, @"(o['‘`]|g['‘`]|\b(qayerda|qancha|rahmat|salom|assalomu|yaxshi|kerak|bormi|nechpul|bozor|osh|uchun|bilan)\b)", RegexOptions.IgnoreCase))
+            return "uz";
+        return target == "en" ? "uz" : "en";
     }
 
     private static string GeneratePhonetic(string translated, string target)

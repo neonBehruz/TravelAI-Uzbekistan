@@ -48,28 +48,14 @@ public class ScheduledMaintenanceService : BackgroundService
                     _logger.LogInformation("🧹 [Scheduled Task] Purged {Count} expired/revoked refresh tokens.", staleTokens.Count);
                 }
 
-                // 2. Broadcast Live Tourist signal to all connected SignalR clients
+                // 2. Broadcast real active connection count to connected SignalR clients
                 if (signalR != null)
                 {
-                    var userCount = await dbContext.Users.CountAsync(stoppingToken);
-                    var randomExtra = Random.Shared.Next(15, 60);
-                    var activeCount = Math.Max(userCount * 4 + randomExtra, 42);
-
-                    var actions = new[]
-                    {
-                        "Tourist generated 3-day Samarkand AI Plan",
-                        "Scanned Sher-Dor Madrasah via AI Camera",
-                        "Afrosiyob fast train booking inquiry checked",
-                        "Plov Center Samarkand live navigation active",
-                        "Voice translator used (English -> Uzbek)",
-                        "Registan square audio guide playback started"
-                    };
-                    var selectedAction = actions[Random.Shared.Next(actions.Length)];
-
+                    var activeCount = SafarAi.Services.Hubs.SafarHub.ActiveConnectionCount;
                     await signalR.BroadcastLiveStatsAsync(new LiveTouristSignalDto(
                         ActiveTouristsCount: activeCount,
-                        City: "Samarkand",
-                        Action: selectedAction,
+                        City: "Uzbekistan",
+                        Action: activeCount > 0 ? $"{activeCount} faol ulanish" : "Sayyohlar kutilmoqda",
                         Timestamp: DateTime.UtcNow
                     ));
                 }

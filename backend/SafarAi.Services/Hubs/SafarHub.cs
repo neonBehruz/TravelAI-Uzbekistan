@@ -7,6 +7,9 @@ namespace SafarAi.Services.Hubs;
 
 public class SafarHub : Hub
 {
+    private static int _activeConnections;
+    public static int ActiveConnectionCount => Volatile.Read(ref _activeConnections);
+
     private readonly ILogger<SafarHub> _logger;
 
     public SafarHub(ILogger<SafarHub> logger)
@@ -16,14 +19,18 @@ public class SafarHub : Hub
 
     public override async Task OnConnectedAsync()
     {
-        _logger.LogInformation("SignalR client connected: {ConnectionId}", Context.ConnectionId);
-        await Clients.Caller.SendAsync("ConnectedConfirmation", new { ConnectionId = Context.ConnectionId, ServerTime = DateTime.UtcNow });
+        var count = Interlocked.Increment(ref _activeConnections);
+        _logger.LogInformation("SignalR client connected: {ConnectionId} (Active: {Count})", Context.ConnectionId, count);
+        await Clients.Caller.SendAsync("ConnectedConfirmation", new { ConnectionId = Context.ConnectionId, ServerTime = DateTime.UtcNow, ActiveConnections = count });
+        await Clients.All.SendAsync("LiveStatsUpdate", new LiveTouristSignalDto(count, "Live", "Connected", DateTime.UtcNow));
         await base.OnConnectedAsync();
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        _logger.LogInformation("SignalR client disconnected: {ConnectionId}", Context.ConnectionId);
+        var count = Math.Max(0, Interlocked.Decrement(ref _activeConnections));
+        _logger.LogInformation("SignalR client disconnected: {ConnectionId} (Active: {Count})", Context.ConnectionId, count);
+        await Clients.All.SendAsync("LiveStatsUpdate", new LiveTouristSignalDto(count, "Live", "Disconnected", DateTime.UtcNow));
         await base.OnDisconnectedAsync(exception);
     }
 

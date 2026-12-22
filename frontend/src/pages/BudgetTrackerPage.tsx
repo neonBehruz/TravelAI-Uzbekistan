@@ -20,19 +20,77 @@ import {
   Building,
   Lock,
   PlusCircle,
-  AlertTriangle
+  AlertTriangle,
+  ShieldCheck,
+  Unlock
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 
 export interface BankCard {
   id: string;
-  cardNumber: string; // e.g. "8600 4589 1234 5678"
+  /** Masked display only (PCI-DSS safe). Full PAN is never stored. */
+  cardNumber: string; // e.g. "•••• •••• •••• 4242"
+  last4?: string;
   cardHolder: string;
   expiry: string; // "08/29"
-  cardType: 'uzcard' | 'humo' | 'visa' | 'mastercard';
+  cardType: 'visa' | 'mastercard';
   balanceUzs: number;
   colorTheme: 'emerald' | 'cyan' | 'gold' | 'purple' | 'dark';
   bankName: string;
+  issuingCountry?: string;
+  isFrozen?: boolean;
+  securityToken?: string;
+}
+
+/** Real Luhn checksum validation for international card numbers. */
+function isValidLuhn(digits: string): boolean {
+  if (!/^\d{16}$/.test(digits)) return false;
+  let sum = 0;
+  let shouldDouble = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let digit = parseInt(digits[i], 10);
+    if (shouldDouble) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    shouldDouble = !shouldDouble;
+  }
+  return sum % 10 === 0;
+}
+
+/** Strictly accepts international Visa & Mastercard BIN ranges only. */
+function detectForeignCardType(digits: string): 'visa' | 'mastercard' | null {
+  if (/^4/.test(digits)) return 'visa';
+  if (/^5[1-5]/.test(digits)) return 'mastercard';
+  if (/^2(22[1-9]|2[3-9]\d|[3-6]\d{2}|7[01]\d|720)/.test(digits)) return 'mastercard';
+  return null;
+}
+
+function isExpiryValid(expiry: string): boolean {
+  const match = /^(\d{2})\/(\d{2})$/.exec(expiry.trim());
+  if (!match) return false;
+  const month = parseInt(match[1], 10);
+  const year = 2000 + parseInt(match[2], 10);
+  if (month < 1 || month > 12) return false;
+  const now = new Date();
+  const expEnd = new Date(year, month, 0, 23, 59, 59);
+  return expEnd >= now;
+}
+
+function maskCardNumber(raw: string): { masked: string; last4: string } {
+  const digits = raw.replace(/\D/g, '');
+  const last4 = digits.slice(-4).padStart(4, '•');
+  return { masked: `•••• •••• •••• ${last4}`, last4 };
+}
+
+function generateSecurityToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint8Array(6);
+    crypto.getRandomValues(buf);
+    return Array.from(buf).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+  return Math.random().toString(16).slice(2, 14).toUpperCase();
 }
 
 export interface ExpenseItem {
@@ -59,23 +117,31 @@ const CATEGORY_CONFIG = {
 const DEFAULT_CARDS: BankCard[] = [
   {
     id: 'c1',
-    cardNumber: '8600 4589 1234 5678',
-    cardHolder: 'SAYYOH HAMKOR',
+    cardNumber: '•••• •••• •••• 4242',
+    last4: '4242',
+    cardHolder: 'ALEXANDER MILLER',
     expiry: '09/29',
-    cardType: 'uzcard',
+    cardType: 'visa',
     balanceUzs: 2400000,
-    colorTheme: 'emerald',
-    bankName: 'Kapitalbank'
+    colorTheme: 'cyan',
+    bankName: 'Deutsche Bank (DE)',
+    issuingCountry: 'Germany',
+    isFrozen: false,
+    securityToken: 'TK8F3A91C2E4'
   },
   {
     id: 'c2',
-    cardNumber: '9860 1200 7845 9931',
-    cardHolder: 'SAYYOH HAMKOR',
+    cardNumber: '•••• •••• •••• 5518',
+    last4: '5518',
+    cardHolder: 'ALEXANDER MILLER',
     expiry: '11/28',
-    cardType: 'humo',
+    cardType: 'mastercard',
     balanceUzs: 1100000,
-    colorTheme: 'cyan',
-    bankName: 'Ipak Yo\'li Bank'
+    colorTheme: 'dark',
+    bankName: 'Revolut International',
+    issuingCountry: 'United Kingdom',
+    isFrozen: false,
+    securityToken: 'TK4D7B20E9A1'
   }
 ];
 
@@ -97,7 +163,7 @@ const DEFAULT_EXPENSES: ExpenseItem[] = [
     date: '2026-08-26',
     paymentMethod: 'card',
     cardId: 'c1',
-    cardName: 'Uzcard (••5678)',
+    cardName: 'VISA (••4242)',
     notes: 'Sayyohlik chiptasi'
   },
   {
@@ -108,7 +174,7 @@ const DEFAULT_EXPENSES: ExpenseItem[] = [
     date: '2026-08-26',
     paymentMethod: 'card',
     cardId: 'c2',
-    cardName: 'Humo (••9931)'
+    cardName: 'MASTERCARD (••5518)'
   },
   {
     id: '4',
@@ -155,24 +221,45 @@ const CARD_THEMES = {
 };
 
 const BANK_NAMES = [
-  'Kapitalbank',
-  'Ipak Yo\'li Bank',
-  'TBC Bank',
-  'Anorbank',
-  'NBU (Milliy Bank)',
-  'SQB (O\'zsanoatqurilishbank)',
-  'Hamkorbank',
-  'Agrobank',
-  'InfinBank',
-  'Xalq Banki'
+  'Deutsche Bank (DE)',
+  'Revolut International',
+  'Wise Multi-Currency',
+  'HSBC Global',
+  'Chase Bank (US)',
+  'Barclays (UK)',
+  'Citibank Global',
+  'N26 Bank (EU)',
+  'Bank of America (US)',
+  'BNP Paribas (FR)',
+  'Boshqa xorijiy bank'
 ];
 
 export const BudgetTrackerPage: React.FC = () => {
   const { t } = useLanguage();
 
   const [cards, setCards] = useState<BankCard[]>(() => {
-    const saved = localStorage.getItem('safar_bank_cards');
-    return saved ? JSON.parse(saved) : DEFAULT_CARDS;
+    try {
+      const saved = localStorage.getItem('safar_bank_cards');
+      if (!saved) return DEFAULT_CARDS;
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) return DEFAULT_CARDS;
+      // Migrate & scrub legacy cards: keep ONLY Visa/Mastercard and mask any full PAN
+      const sanitized: BankCard[] = parsed
+        .filter((c: any) => c && (c.cardType === 'visa' || c.cardType === 'mastercard'))
+        .map((c: any) => {
+          const { masked, last4 } = maskCardNumber(String(c.last4 || c.cardNumber || ''));
+          return {
+            ...c,
+            cardNumber: masked,
+            last4,
+            securityToken: c.securityToken || generateSecurityToken(),
+            isFrozen: Boolean(c.isFrozen)
+          } as BankCard;
+        });
+      return sanitized.length > 0 ? sanitized : DEFAULT_CARDS;
+    } catch {
+      return DEFAULT_CARDS;
+    }
   });
 
   const [expenses, setExpenses] = useState<ExpenseItem[]>(() => {
@@ -200,18 +287,29 @@ export const BudgetTrackerPage: React.FC = () => {
   const [selectedCardId, setSelectedCardId] = useState<string>(() => (cards[0]?.id || ''));
   const [newNotes, setNewNotes] = useState('');
 
-  // Card form states
+  // Card form states (Visa & Mastercard only — never persists full PAN or CVV)
   const [cardNumInput, setCardNumInput] = useState('');
   const [cardHolderInput, setCardHolderInput] = useState('');
   const [cardExpInput, setCardExpInput] = useState('');
   const [cardBalanceInput, setCardBalanceInput] = useState('');
-  const [cardTypeInput, setCardTypeInput] = useState<BankCard['cardType']>('uzcard');
-  const [cardThemeInput, setCardThemeInput] = useState<BankCard['colorTheme']>('emerald');
+  const [cardTypeInput, setCardTypeInput] = useState<BankCard['cardType']>('visa');
+  const [cardThemeInput, setCardThemeInput] = useState<BankCard['colorTheme']>('cyan');
   const [cardBankInput, setCardBankInput] = useState(BANK_NAMES[0]);
+  const [cardCountryInput, setCardCountryInput] = useState('');
+  const [cardError, setCardError] = useState<string | null>(null);
+  const [expenseError, setExpenseError] = useState<string | null>(null);
 
-  // Sync to localStorage
+  // Sync masked cards only (scrub any accidental full PAN before saving)
   useEffect(() => {
-    localStorage.setItem('safar_bank_cards', JSON.stringify(cards));
+    const safeCards = cards.map((c) => {
+      const { masked, last4 } = maskCardNumber(c.last4 || c.cardNumber);
+      return {
+        ...c,
+        cardNumber: masked,
+        last4
+      };
+    });
+    localStorage.setItem('safar_bank_cards', JSON.stringify(safeCards));
   }, [cards]);
 
   useEffect(() => {
@@ -227,20 +325,30 @@ export const BudgetTrackerPage: React.FC = () => {
   const exchangeRateUsd = 12700;
   const exchangeRateEur = 13800;
 
-  // Auto detect card type from number
+  // Auto detect Visa / Mastercard only (strictly rejects Uzcard/Humo/local cards)
   const handleCardNumberChange = (val: string) => {
     const raw = val.replace(/\D/g, '').slice(0, 16);
     const formatted = raw.replace(/(\d{4})(?=\d)/g, '$1 ');
     setCardNumInput(formatted);
+    setCardError(null);
 
-    if (raw.startsWith('8600')) setCardTypeInput('uzcard');
-    else if (raw.startsWith('9860')) setCardTypeInput('humo');
-    else if (raw.startsWith('4')) setCardTypeInput('visa');
-    else if (raw.startsWith('5')) setCardTypeInput('mastercard');
+    if (raw.length >= 2) {
+      if (raw.startsWith('8600') || raw.startsWith('9860') || raw.startsWith('5614')) {
+        setCardError("Faqat xorijiy Visa (4...) va Mastercard (51–55 / 2221–2720) kartalari qabul qilinadi. Mahalliy Uzcard/Humo kartalari qo'llab-quvvatlanmaydi.");
+        return;
+      }
+      const detected = detectForeignCardType(raw);
+      if (detected) {
+        setCardTypeInput(detected);
+      } else if (raw.length >= 4) {
+        setCardError("Faqat Visa (4...) yoki Mastercard (51–55 / 2221–2720) raqamini kiriting.");
+      }
+    }
   };
 
   const handleExpiryChange = (val: string) => {
     const raw = val.replace(/\D/g, '').slice(0, 4);
+    setCardError(null);
     if (raw.length >= 3) {
       setCardExpInput(`${raw.slice(0, 2)}/${raw.slice(2)}`);
     } else {
@@ -248,36 +356,77 @@ export const BudgetTrackerPage: React.FC = () => {
     }
   };
 
-  // Add new card handler
+  // Add new foreign Visa / Mastercard with strict validation & masked storage
   const handleAddCard = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanNum = cardNumInput.trim();
-    const cleanHolder = cardHolderInput.trim().toUpperCase() || 'SAYYOH HAMKOR';
-    const cleanExp = cardExpInput.trim() || '12/29';
+    setCardError(null);
 
-    if (!cleanNum) return;
+    const digits = cardNumInput.replace(/\D/g, '');
+    const detected = detectForeignCardType(digits);
+
+    if (digits.length !== 16) {
+      setCardError("Karta raqami to'liq 16 xonali bo'lishi kerak.");
+      return;
+    }
+
+    if (!detected) {
+      setCardError("Faqat xorijiy Visa (4...) yoki Mastercard (51–55 / 2221–2720) kartalari qabul qilinadi.");
+      return;
+    }
+
+    if (!isValidLuhn(digits)) {
+      setCardError("Karta raqami Luhn xavfsizlik tekshiruvidan o'tmadi. Raqamni qayta tekshiring.");
+      return;
+    }
+
+    const cleanExp = cardExpInput.trim();
+    if (!isExpiryValid(cleanExp)) {
+      setCardError("Amal qilish muddati noto'g'ri yoki muddati o'tgan (OO/YY).");
+      return;
+    }
+
+    const cleanHolder = cardHolderInput.trim().toUpperCase();
+    if (cleanHolder.length < 3) {
+      setCardError("Karta egasining to'liq ism-familiyasini kiriting (lotin harflarida).");
+      return;
+    }
+
+    const { masked, last4 } = maskCardNumber(digits);
 
     const newCard: BankCard = {
       id: `card_${Date.now()}`,
-      cardNumber: cleanNum,
+      cardNumber: masked, // NEVER store full PAN
+      last4,
       cardHolder: cleanHolder,
       expiry: cleanExp,
-      cardType: cardTypeInput,
+      cardType: detected,
       balanceUzs: 0,
       colorTheme: cardThemeInput,
-      bankName: cardBankInput
+      bankName: cardBankInput,
+      issuingCountry: cardCountryInput.trim() || 'International',
+      isFrozen: false,
+      securityToken: generateSecurityToken()
     };
 
     const updated = [...cards, newCard];
     setCards(updated);
     if (!selectedCardId) setSelectedCardId(newCard.id);
 
-    // Reset card form
+    // Immediately wipe raw card number from React state memory
     setCardNumInput('');
     setCardHolderInput('');
     setCardExpInput('');
     setCardBalanceInput('');
+    setCardCountryInput('');
+    setCardError(null);
     setShowAddCardModal(false);
+  };
+
+  // Toggle card freeze (security lock)
+  const handleToggleFreezeCard = (cardId: string) => {
+    setCards((prev) =>
+      prev.map((c) => (c.id === cardId ? { ...c, isFrozen: !c.isFrozen } : c))
+    );
   };
 
   // Delete card handler
@@ -329,8 +478,13 @@ export const BudgetTrackerPage: React.FC = () => {
 
     if (newMethod === 'card' && selectedCardId) {
       targetCard = cards.find((c) => c.id === selectedCardId);
+      if (targetCard?.isFrozen) {
+        setExpenseError("Tanlangan karta vaqtincha muzlatilgan. Avval xavfsizlik qulfini oching.");
+        return;
+      }
+      setExpenseError(null);
       if (targetCard) {
-        const last4 = targetCard.cardNumber.slice(-4);
+        const last4 = targetCard.last4 || targetCard.cardNumber.slice(-4);
         const typeName = targetCard.cardType.toUpperCase();
         cardLabel = `${typeName} (••${last4})`;
 
@@ -513,22 +667,39 @@ export const BudgetTrackerPage: React.FC = () => {
 
       {/* BANK CARDS SECTION */}
       <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
           <div>
-            <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <CreditCard size={20} color="var(--accent-turquoise)" /> Biriktirilgan Bank Kartalari
+            <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <CreditCard size={20} color="var(--accent-turquoise)" /> Biriktirilgan Xorijiy Bank Kartalari
+              <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '3px 10px',
+                borderRadius: '999px',
+                fontSize: '11px',
+                fontWeight: 700,
+                background: 'rgba(16, 185, 129, 0.14)',
+                border: '1px solid rgba(16, 185, 129, 0.4)',
+                color: '#34d399'
+              }}>
+                <ShieldCheck size={12} /> PCI-DSS Himoyalangan
+              </span>
             </h2>
             <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-              Uzcard, Humo, Visa va Mastercard kartalaringiz balansi va xarajat monitoringi
+              Faqat xalqaro Visa va Mastercard kartalari • To‘liq karta raqami va CVV hech qachon saqlanmaydi (faqat oxirgi 4 raqam)
             </p>
           </div>
 
           <button
-            onClick={() => setShowAddCardModal(true)}
+            onClick={() => {
+              setCardError(null);
+              setShowAddCardModal(true);
+            }}
             className="btn-secondary"
             style={{ fontSize: '13px', padding: '8px 16px', gap: '6px' }}
           >
-            <Plus size={15} /> Yangi karta qo'shish
+            <Plus size={15} /> Yangi Visa / Mastercard
           </button>
         </div>
 
@@ -550,8 +721,9 @@ export const BudgetTrackerPage: React.FC = () => {
             gap: '20px'
           }}>
             {cards.map((card) => {
-              const theme = CARD_THEMES[card.colorTheme] || CARD_THEMES.emerald;
-              const formattedNumber = card.cardNumber.replace(/(\d{4})\s*(\d{4})\s*(\d{4})\s*(\d{4})/, '$1 •••• •••• $4');
+              const theme = CARD_THEMES[card.colorTheme] || CARD_THEMES.cyan;
+              const last4 = card.last4 || card.cardNumber.slice(-4);
+              const formattedNumber = `•••• •••• •••• ${last4}`;
 
               return (
                 <div
@@ -560,7 +732,7 @@ export const BudgetTrackerPage: React.FC = () => {
                     borderRadius: '20px',
                     padding: '22px',
                     background: theme.bg,
-                    border: `1px solid ${theme.border}`,
+                    border: card.isFrozen ? '1.5px solid rgba(251, 191, 36, 0.7)' : `1px solid ${theme.border}`,
                     boxShadow: '0 12px 30px rgba(0,0,0,0.4)',
                     color: '#fff',
                     display: 'flex',
@@ -568,9 +740,30 @@ export const BudgetTrackerPage: React.FC = () => {
                     justifyContent: 'space-between',
                     minHeight: '190px',
                     position: 'relative',
-                    overflow: 'hidden'
+                    overflow: 'hidden',
+                    opacity: card.isFrozen ? 0.78 : 1
                   }}
                 >
+                  {card.isFrozen && (
+                    <div style={{
+                      position: 'absolute',
+                      top: '10px',
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      background: 'rgba(245, 158, 11, 0.92)',
+                      color: '#070D1E',
+                      fontSize: '10px',
+                      fontWeight: 900,
+                      padding: '2px 10px',
+                      borderRadius: '999px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      zIndex: 2
+                    }}>
+                      <Lock size={10} /> MUZLATILGAN
+                    </div>
+                  )}
                   {/* Subtle decorative circles */}
                   <div style={{
                     position: 'absolute',
@@ -646,6 +839,23 @@ export const BudgetTrackerPage: React.FC = () => {
                     </div>
 
                     <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        onClick={() => handleToggleFreezeCard(card.id)}
+                        style={{
+                          background: card.isFrozen ? 'rgba(245, 158, 11, 0.28)' : 'rgba(255,255,255,0.12)',
+                          border: card.isFrozen ? '1px solid rgba(251, 191, 36, 0.6)' : '1px solid rgba(255,255,255,0.18)',
+                          color: card.isFrozen ? '#fde68a' : '#fff',
+                          padding: '5px 7px',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center'
+                        }}
+                        title={card.isFrozen ? "Kartani faollashtirish" : "Kartani vaqtincha muzlatish"}
+                      >
+                        {card.isFrozen ? <Unlock size={13} /> : <Lock size={13} />}
+                      </button>
+
                       <button
                         onClick={() => {
                           setTopUpCard(card);
@@ -825,168 +1035,323 @@ export const BudgetTrackerPage: React.FC = () => {
       </div>
 
       {/* MODAL 1: ADD BANK CARD */}
-      {showAddCardModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: '100vw',
-          height: '100vh',
-          background: 'rgba(0, 0, 0, 0.8)',
-          backdropFilter: 'blur(10px)',
-          zIndex: 1000,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '20px'
-        }}>
-          <div className="glass-panel" style={{
-            maxWidth: '520px',
-            width: '100%',
-            padding: '28px',
-            borderRadius: 'var(--radius-xl)',
-            background: 'linear-gradient(135deg, rgba(13, 22, 48, 0.98), rgba(7, 13, 30, 0.99))',
-            border: '1px solid var(--border-gold)',
-            maxHeight: '90vh',
-            overflowY: 'auto'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <h3 style={{ fontSize: '20px', color: '#fff', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CreditCard size={20} color="var(--accent-turquoise)" /> Yangi Bank Kartasini Qo'shish
-              </h3>
-            </div>
+      {showAddCardModal && (() => {
+        const previewTheme = CARD_THEMES[cardThemeInput] || CARD_THEMES.cyan;
+        const rawDigits = cardNumInput.replace(/\D/g, '');
+        const previewNumber = rawDigits.length > 0
+          ? cardNumInput.padEnd(19, '•').slice(0, 19)
+          : '•••• •••• •••• ••••';
+        const inputStyle: React.CSSProperties = {
+          width: '100%',
+          height: '44px',
+          padding: '0 14px',
+          borderRadius: '12px',
+          background: '#0A132B',
+          border: '1px solid rgba(148, 163, 184, 0.25)',
+          color: '#fff',
+          fontSize: '14px',
+          outline: 'none',
+          boxSizing: 'border-box'
+        };
+        const labelStyle: React.CSSProperties = {
+          fontSize: '12px',
+          fontWeight: 600,
+          color: '#CBD5E1',
+          display: 'block',
+          marginBottom: '6px'
+        };
 
-            <form onSubmit={handleAddCard} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {/* Card Number */}
-              <div>
-                <label style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                  Karta Raqami (16 xonali)
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="8600 0000 0000 0000"
-                  value={cardNumInput}
-                  onChange={(e) => handleCardNumberChange(e.target.value)}
-                  className="search-input-field"
-                  style={{ width: '100%', fontSize: '15px', fontFamily: 'monospace', letterSpacing: '1px' }}
-                />
-              </div>
-
-              {/* Card Type & Bank Name */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+        return (
+          <div
+            onClick={() => setShowAddCardModal(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(2, 6, 23, 0.82)',
+              backdropFilter: 'blur(12px)',
+              zIndex: 1000,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '20px'
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                maxWidth: '480px',
+                width: '100%',
+                padding: '24px',
+                borderRadius: '24px',
+                background: 'linear-gradient(160deg, #101B39 0%, #070D1E 100%)',
+                border: '1px solid rgba(255, 255, 255, 0.12)',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65)',
+                maxHeight: '92vh',
+                overflowY: 'auto'
+              }}
+            >
+              {/* Header */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <div>
-                  <label style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>To'lov Tizimi</label>
-                  <select
-                    value={cardTypeInput}
-                    onChange={(e) => setCardTypeInput(e.target.value as any)}
-                    className="city-select-dropdown"
-                    style={{ width: '100%' }}
-                  >
-                    <option value="uzcard" style={{ background: '#0D1630' }}>Uzcard (8600)</option>
-                    <option value="humo" style={{ background: '#0D1630' }}>Humo (9860)</option>
-                    <option value="visa" style={{ background: '#0D1630' }}>Visa</option>
-                    <option value="mastercard" style={{ background: '#0D1630' }}>Mastercard</option>
-                  </select>
+                  <h3 style={{ fontSize: '20px', color: '#fff', fontWeight: 800, margin: 0 }}>
+                    Yangi karta qo‘shish
+                  </h3>
+                  <p style={{ fontSize: '12.5px', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
+                    Faqat xorijiy Visa va Mastercard
+                  </p>
                 </div>
-
-                <div>
-                  <label style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>Bank Nomi</label>
-                  <select
-                    value={cardBankInput}
-                    onChange={(e) => setCardBankInput(e.target.value)}
-                    className="city-select-dropdown"
-                    style={{ width: '100%' }}
-                  >
-                    {BANK_NAMES.map((b) => (
-                      <option key={b} value={b} style={{ background: '#0D1630' }}>{b}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Cardholder & Expiry */}
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
-                <div>
-                  <label style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>Karta Egasi Ismi</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="ALISHER NAVOIY"
-                    value={cardHolderInput}
-                    onChange={(e) => setCardHolderInput(e.target.value.toUpperCase())}
-                    className="search-input-field"
-                    style={{ width: '100%', textTransform: 'uppercase' }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>Muddati (OO/YY)</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="08/29"
-                    value={cardExpInput}
-                    onChange={(e) => handleExpiryChange(e.target.value)}
-                    className="search-input-field"
-                    style={{ width: '100%', textAlign: 'center' }}
-                  />
-                </div>
-              </div>
-
-              {/* Color Theme Selector */}
-              <div>
-                <label style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', marginBottom: '8px' }}>
-                  Karta Dizayni / Rangi
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px' }}>
-                  {Object.entries(CARD_THEMES).map(([themeKey, tConf]) => (
-                    <button
-                      key={themeKey}
-                      type="button"
-                      onClick={() => setCardThemeInput(themeKey as any)}
-                      style={{
-                        height: '42px',
-                        borderRadius: '10px',
-                        background: tConf.bg,
-                        border: cardThemeInput === themeKey ? '2px solid #FFD700' : `1px solid ${tConf.border}`,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#fff',
-                        boxShadow: cardThemeInput === themeKey ? '0 0 10px rgba(255, 215, 0, 0.5)' : 'none'
-                      }}
-                      title={tConf.name}
-                    >
-                      {cardThemeInput === themeKey && <CheckCircle size={16} color="#FFD700" />}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
                 <button
                   type="button"
                   onClick={() => setShowAddCardModal(false)}
-                  className="btn-secondary"
-                  style={{ flex: 1, justifyContent: 'center' }}
+                  aria-label="Yopish"
+                  style={{
+                    width: '34px',
+                    height: '34px',
+                    borderRadius: '50%',
+                    background: 'rgba(255,255,255,0.06)',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    color: '#CBD5E1',
+                    fontSize: '18px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}
                 >
-                  Bekor qilish
-                </button>
-                <button
-                  type="submit"
-                  className="btn-primary"
-                  style={{ flex: 1, justifyContent: 'center' }}
-                >
-                  Kartani Saqlash
+                  ×
                 </button>
               </div>
-            </form>
+
+              {/* Live Card Preview */}
+              <div style={{
+                borderRadius: '18px',
+                padding: '18px 20px',
+                background: previewTheme.bg,
+                border: `1px solid ${previewTheme.border}`,
+                boxShadow: '0 10px 26px rgba(0,0,0,0.45)',
+                marginBottom: '18px',
+                color: '#fff',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+                position: 'relative',
+                overflow: 'hidden'
+              }}>
+                <div style={{
+                  position: 'absolute',
+                  top: '-30px',
+                  right: '-25px',
+                  width: '110px',
+                  height: '110px',
+                  borderRadius: '50%',
+                  background: 'rgba(255,255,255,0.08)'
+                }} />
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'relative' }}>
+                  <span style={{ fontSize: '13px', fontWeight: 700, opacity: 0.92 }}>
+                    {cardBankInput}
+                  </span>
+                  <span style={{
+                    fontSize: '12px',
+                    fontWeight: 900,
+                    letterSpacing: '1.2px',
+                    padding: '3px 9px',
+                    borderRadius: '6px',
+                    background: 'rgba(0,0,0,0.28)'
+                  }}>
+                    {cardTypeInput === 'mastercard' ? 'MASTERCARD' : 'VISA'}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', position: 'relative' }}>
+                  <div style={{
+                    width: '34px',
+                    height: '24px',
+                    borderRadius: '5px',
+                    background: 'linear-gradient(135deg, #fde047, #ca8a04)',
+                    flexShrink: 0
+                  }} />
+                  <div style={{ fontSize: '17px', fontFamily: 'monospace', fontWeight: 700, letterSpacing: '1.8px' }}>
+                    {previewNumber}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', position: 'relative' }}>
+                  <div>
+                    <div style={{ fontSize: '9px', opacity: 0.7, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                      Karta egasi
+                    </div>
+                    <div style={{ fontSize: '12.5px', fontWeight: 700 }}>
+                      {cardHolderInput || 'ISM FAMILIYA'}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: '9px', opacity: 0.7, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                      Muddati
+                    </div>
+                    <div style={{ fontSize: '12.5px', fontWeight: 700 }}>
+                      {cardExpInput || 'OO/YY'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Error Alert */}
+              {cardError && (
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '8px',
+                  padding: '10px 12px',
+                  borderRadius: '12px',
+                  background: 'rgba(239, 68, 68, 0.14)',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  color: '#fecaca',
+                  fontSize: '12.5px',
+                  marginBottom: '14px'
+                }}>
+                  <AlertTriangle size={15} color="#f87171" style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <span>{cardError}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleAddCard} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {/* Card Number */}
+                <div>
+                  <label style={labelStyle}>Karta raqami</label>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="off"
+                    placeholder="4532 0000 0000 0000"
+                    value={cardNumInput}
+                    onChange={(e) => handleCardNumberChange(e.target.value)}
+                    style={{ ...inputStyle, fontSize: '16px', fontFamily: 'monospace', letterSpacing: '1.5px' }}
+                  />
+                </div>
+
+                {/* Holder & Expiry */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1.8fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={labelStyle}>Karta egasining ismi</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="ALEXANDER MILLER"
+                      value={cardHolderInput}
+                      onChange={(e) => setCardHolderInput(e.target.value.toUpperCase())}
+                      style={{ ...inputStyle, textTransform: 'uppercase' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Muddati</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="08/29"
+                      value={cardExpInput}
+                      onChange={(e) => handleExpiryChange(e.target.value)}
+                      style={{ ...inputStyle, textAlign: 'center', fontFamily: 'monospace' }}
+                    />
+                  </div>
+                </div>
+
+                {/* Bank & Country */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={labelStyle}>Bank</label>
+                    <select
+                      value={cardBankInput}
+                      onChange={(e) => setCardBankInput(e.target.value)}
+                      style={{ ...inputStyle, cursor: 'pointer' }}
+                    >
+                      {BANK_NAMES.map((b) => (
+                        <option key={b} value={b} style={{ background: '#0D1630', color: '#fff' }}>{b}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Davlat (ixtiyoriy)</label>
+                    <input
+                      type="text"
+                      placeholder="Germany, USA, UK"
+                      value={cardCountryInput}
+                      onChange={(e) => setCardCountryInput(e.target.value)}
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
+
+                {/* Color Theme Selector */}
+                <div>
+                  <label style={labelStyle}>Karta rangi</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px' }}>
+                    {Object.entries(CARD_THEMES).map(([themeKey, tConf]) => {
+                      const active = cardThemeInput === themeKey;
+                      return (
+                        <button
+                          key={themeKey}
+                          type="button"
+                          onClick={() => setCardThemeInput(themeKey as any)}
+                          title={tConf.name}
+                          style={{
+                            height: '36px',
+                            borderRadius: '10px',
+                            background: tConf.bg,
+                            border: active ? '2px solid #FFD700' : `1px solid ${tConf.border}`,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            boxShadow: active ? '0 0 12px rgba(255, 215, 0, 0.45)' : 'none'
+                          }}
+                        >
+                          {active && <CheckCircle size={15} color="#FFD700" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Simple 1-line Security Note */}
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '9px 12px',
+                  borderRadius: '10px',
+                  background: 'rgba(16, 185, 129, 0.08)',
+                  border: '1px solid rgba(16, 185, 129, 0.28)',
+                  color: '#a7f3d0',
+                  fontSize: '11.5px'
+                }}>
+                  <ShieldCheck size={15} color="#34d399" style={{ flexShrink: 0 }} />
+                  <span>To‘liq karta raqami va CVV saqlanmaydi — faqat oxirgi 4 raqam.</span>
+                </div>
+
+                {/* Action Buttons */}
+                <div style={{ display: 'flex', gap: '12px', marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddCardModal(false)}
+                    className="btn-secondary"
+                    style={{ flex: 1, height: '44px', justifyContent: 'center', borderRadius: '12px' }}
+                  >
+                    Bekor qilish
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-primary"
+                    style={{ flex: 1.3, height: '44px', justifyContent: 'center', borderRadius: '12px', fontWeight: 800 }}
+                  >
+                    Kartani saqlash
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MODAL 2: TOP UP CARD BALANCE */}
       {topUpCard && (
@@ -1108,6 +1473,24 @@ export const BudgetTrackerPage: React.FC = () => {
             <h3 style={{ fontSize: '20px', color: '#fff', fontWeight: 800, marginBottom: '16px' }}>
               Yangi Xarajat Qo'shish
             </h3>
+
+            {expenseError && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '8px',
+                padding: '10px 12px',
+                borderRadius: '10px',
+                background: 'rgba(239, 68, 68, 0.14)',
+                border: '1px solid rgba(239, 68, 68, 0.45)',
+                color: '#fecaca',
+                fontSize: '12px',
+                marginBottom: '12px'
+              }}>
+                <AlertTriangle size={15} color="#f87171" style={{ flexShrink: 0, marginTop: '1px' }} />
+                <span>{expenseError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleAddExpense} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>

@@ -24,10 +24,70 @@ import {
   BedDouble,
   Eye,
   CheckCircle2,
-  Clock
+  Clock,
+  Lock,
+  AlertTriangle
 } from 'lucide-react';
 import { useLocation } from '../context/LocationContext';
 import { useLanguage, LanguageCode } from '../context/LanguageContext';
+
+interface SavedWalletCard {
+  id: string;
+  cardNumber: string;
+  last4?: string;
+  cardHolder: string;
+  expiry: string;
+  cardType: 'visa' | 'mastercard';
+  balanceUzs: number;
+  bankName: string;
+  isFrozen?: boolean;
+}
+
+function isValidLuhn(digits: string): boolean {
+  if (!/^\d{16}$/.test(digits)) return false;
+  let sum = 0;
+  let shouldDouble = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let digit = parseInt(digits[i], 10);
+    if (shouldDouble) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    shouldDouble = !shouldDouble;
+  }
+  return sum % 10 === 0;
+}
+
+function detectForeignCardType(digits: string): 'visa' | 'mastercard' | null {
+  if (/^4/.test(digits)) return 'visa';
+  if (/^5[1-5]/.test(digits)) return 'mastercard';
+  if (/^2(22[1-9]|2[3-9]\d|[3-6]\d{2}|7[01]\d|720)/.test(digits)) return 'mastercard';
+  return null;
+}
+
+function isExpiryValid(expiry: string): boolean {
+  const match = /^(\d{2})\/(\d{2})$/.exec(expiry.trim());
+  if (!match) return false;
+  const month = parseInt(match[1], 10);
+  const year = 2000 + parseInt(match[2], 10);
+  if (month < 1 || month > 12) return false;
+  const now = new Date();
+  const expEnd = new Date(year, month, 0, 23, 59, 59);
+  return expEnd >= now;
+}
+
+function loadSavedCards(): SavedWalletCard[] {
+  try {
+    const raw = localStorage.getItem('safar_bank_cards');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((c: any) => c && (c.cardType === 'visa' || c.cardType === 'mastercard'));
+  } catch {
+    return [];
+  }
+}
 
 export interface HotelStay {
   id: string;
@@ -488,6 +548,15 @@ export const HotelsStaysPage: React.FC = () => {
   const [bookingDone, setBookingDone] = useState(false);
   const [bookingVoucherId, setBookingVoucherId] = useState('');
 
+  // Card Payment State (supports saved Visa/Mastercard from Wallet or entering a new card)
+  const [savedCards, setSavedCards] = useState<SavedWalletCard[]>([]);
+  const [paymentMode, setPaymentMode] = useState<'saved' | 'new'>('saved');
+  const [selectedCardId, setSelectedCardId] = useState<string>('');
+  const [newCardNumber, setNewCardNumber] = useState('');
+  const [newCardExpiry, setNewCardExpiry] = useState('');
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paidCardLabel, setPaidCardLabel] = useState('');
+
   const categories = [
     { id: 'all', label: tH.allCategories },
     { id: 'boutique', label: tH.boutique },
@@ -523,6 +592,20 @@ export const HotelsStaysPage: React.FC = () => {
   }, [selectedCity, selectedCategory, searchQuery]);
 
   const handleOpenBooking = (hotel: HotelStay) => {
+    const cards = loadSavedCards();
+    setSavedCards(cards);
+    const firstActive = cards.find((c) => !c.isFrozen);
+    if (cards.length > 0) {
+      setPaymentMode('saved');
+      setSelectedCardId(firstActive?.id || cards[0].id);
+    } else {
+      setPaymentMode('new');
+      setSelectedCardId('');
+    }
+    setNewCardNumber('');
+    setNewCardExpiry('');
+    setPaymentError(null);
+    setPaidCardLabel('');
     setSelectedHotelForBooking(hotel);
     setSelectedRoomIndex(0);
     setBookingDone(false);
@@ -530,15 +613,118 @@ export const HotelsStaysPage: React.FC = () => {
     setGuestPhone('');
   };
 
+  const getNightsCount = () => {
+    const start = new Date(checkInDate).getTime();
+    const end = new Date(checkOutDate).getTime();
+    if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return 1;
+    return Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)));
+  };
+
   const calculateTotal = () => {
     if (!selectedHotelForBooking) return 0;
     const room = selectedHotelForBooking.rooms[selectedRoomIndex] || selectedHotelForBooking.rooms[0];
-    return room.priceUZS * 2; // 2 nights standard
+    return room.priceUZS * getNightsCount();
+  };
+
+  const handleNewCardNumberChange = (val: string) => {
+    const digits = val.replace(/\D/g, '').slice(0, 16);
+    setNewCardNumber(digits.replace(/(\d{4})(?=\d)/g, '$1 '));
+    setPaymentError(null);
+    if (digits.startsWith('8600') || digits.startsWith('9860') || digits.startsWith('5614')) {
+      setPaymentError("Faqat xorijiy Visa (4...) va Mastercard (51–55 / 2221–2720) kartalari qabul qilinadi.");
+    }
+  };
+
+  const handleNewCardExpiryChange = (val: string) => {
+    const digits = val.replace(/\D/g, '').slice(0, 4);
+    setPaymentError(null);
+    setNewCardExpiry(digits.length >= 3 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits);
   };
 
   const handleConfirmReservation = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!guestName.trim()) return;
+    if (!guestName.trim() || !selectedHotelForBooking) return;
+    setPaymentError(null);
+
+    const total = calculateTotal();
+    let cardLabel = '';
+    let usedCardId: string | undefined;
+
+    if (paymentMode === 'saved' && savedCards.length > 0) {
+      const card = savedCards.find((c) => c.id === selectedCardId);
+      if (!card) {
+        setPaymentError("Iltimos, to‘lov uchun kartani tanlang.");
+        return;
+      }
+      if (card.isFrozen) {
+        setPaymentError("Bu karta vaqtincha muzlatilgan. Boshqa karta tanlang yoki Budget & Wallet bo‘limidan qulfni oching.");
+        return;
+      }
+      if (card.balanceUzs < total) {
+        setPaymentError(`Kartada mablag‘ yetarli emas (${card.balanceUzs.toLocaleString('uz-UZ')} UZS). Boshqa karta kiriting.`);
+        return;
+      }
+      const last4 = card.last4 || card.cardNumber.slice(-4);
+      cardLabel = `${card.cardType.toUpperCase()} (•••• ${last4})`;
+      usedCardId = card.id;
+
+      // Deduct from saved card balance in wallet
+      try {
+        const updatedCards = savedCards.map((c) =>
+          c.id === card.id ? { ...c, balanceUzs: Math.max(0, c.balanceUzs - total) } : c
+        );
+        localStorage.setItem('safar_bank_cards', JSON.stringify(updatedCards));
+        setSavedCards(updatedCards);
+      } catch {
+        // Ignore storage errors safely
+      }
+    } else {
+      const digits = newCardNumber.replace(/\D/g, '');
+      const cardType = detectForeignCardType(digits);
+      if (digits.length !== 16) {
+        setPaymentError("Karta raqami to‘liq 16 xonali bo‘lishi kerak.");
+        return;
+      }
+      if (!cardType) {
+        setPaymentError("Faqat xorijiy Visa (4...) yoki Mastercard (51–55 / 2221–2720) kartalari qabul qilinadi.");
+        return;
+      }
+      if (!isValidLuhn(digits)) {
+        setPaymentError("Karta raqami Luhn xavfsizlik tekshiruvidan o‘tmadi. Raqamni tekshiring.");
+        return;
+      }
+      if (!isExpiryValid(newCardExpiry)) {
+        setPaymentError("Karta amal qilish muddati noto‘g‘ri yoki o‘tgan (OO/YY).");
+        return;
+      }
+      const last4 = digits.slice(-4);
+      cardLabel = `${cardType.toUpperCase()} (•••• ${last4})`;
+      // Immediately clear raw card number from state memory
+      setNewCardNumber('');
+      setNewCardExpiry('');
+    }
+
+    // Record hotel payment in Budget & Wallet expenses
+    try {
+      const rawExpenses = localStorage.getItem('safar_expenses');
+      const existingExpenses = rawExpenses ? JSON.parse(rawExpenses) : [];
+      const newExpense = {
+        id: `hotel_${Date.now()}`,
+        title: `Mehmonxona: ${selectedHotelForBooking.name}`,
+        category: 'stay',
+        amountUzs: total,
+        date: new Date().toISOString().split('T')[0],
+        paymentMethod: 'card',
+        cardId: usedCardId,
+        cardName: cardLabel,
+        notes: `${checkInDate} — ${checkOutDate} (${getNightsCount()} kecha)`
+      };
+      localStorage.setItem('safar_expenses', JSON.stringify([newExpense, ...(Array.isArray(existingExpenses) ? existingExpenses : [])]));
+    } catch {
+      // Safe fallback
+    }
+
+    setPaidCardLabel(cardLabel);
     setBookingVoucherId(`HOTEL-UZ-${Math.floor(100000 + Math.random() * 900000)}`);
     setBookingDone(true);
   };
@@ -890,6 +1076,9 @@ export const HotelsStaysPage: React.FC = () => {
                     <div><strong>Telefon:</strong> {guestPhone || 'Kiritilmagan'}</div>
                     <div><strong>Sana:</strong> {checkInDate} - {checkOutDate}</div>
                     <div><strong>Xona:</strong> {selectedHotelForBooking.rooms[selectedRoomIndex]?.name}</div>
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <strong>To‘lov kartasi:</strong> {paidCardLabel || 'Visa / Mastercard'}
+                    </div>
                   </div>
                   <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '8px', display: 'flex', justifyContent: 'space-between', fontWeight: 800, color: '#FFD700' }}>
                     <span>To'lov miqdori:</span>
@@ -998,9 +1187,167 @@ export const HotelsStaysPage: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Card Payment Section */}
+                <div style={{
+                  padding: '14px',
+                  borderRadius: '12px',
+                  background: 'rgba(255,255,255,0.03)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                    <label style={{ fontSize: '12px', fontWeight: 700, color: '#fff', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <CreditCard size={14} color="var(--accent-gold)" /> Plastik karta orqali to‘lov
+                    </label>
+                    <span style={{ fontSize: '10.5px', color: '#34d399', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
+                      <ShieldCheck size={12} /> Faqat Visa / Mastercard
+                    </span>
+                  </div>
+
+                  {savedCards.length > 0 && (
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaymentMode('saved');
+                          setPaymentError(null);
+                        }}
+                        style={{
+                          flex: 1,
+                          padding: '7px 10px',
+                          borderRadius: '8px',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          background: paymentMode === 'saved' ? 'rgba(0, 168, 150, 0.2)' : 'rgba(255,255,255,0.03)',
+                          border: paymentMode === 'saved' ? '1px solid var(--accent-turquoise)' : '1px solid var(--border-subtle)',
+                          color: paymentMode === 'saved' ? '#fff' : 'var(--text-secondary)'
+                        }}
+                      >
+                        Saqlangan karta ({savedCards.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPaymentMode('new');
+                          setPaymentError(null);
+                        }}
+                        style={{
+                          flex: 1,
+                          padding: '7px 10px',
+                          borderRadius: '8px',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          background: paymentMode === 'new' ? 'rgba(212, 175, 55, 0.2)' : 'rgba(255,255,255,0.03)',
+                          border: paymentMode === 'new' ? '1px solid var(--accent-gold)' : '1px solid var(--border-subtle)',
+                          color: paymentMode === 'new' ? '#fff' : 'var(--text-secondary)'
+                        }}
+                      >
+                        Boshqa karta kiritish
+                      </button>
+                    </div>
+                  )}
+
+                  {paymentMode === 'saved' && savedCards.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {savedCards.map((c) => {
+                        const last4 = c.last4 || c.cardNumber.slice(-4);
+                        const isSelected = selectedCardId === c.id;
+                        return (
+                          <div
+                            key={c.id}
+                            onClick={() => {
+                              setSelectedCardId(c.id);
+                              setPaymentError(null);
+                            }}
+                            style={{
+                              padding: '9px 12px',
+                              borderRadius: '10px',
+                              background: isSelected ? 'rgba(0, 168, 150, 0.16)' : 'rgba(7, 13, 30, 0.6)',
+                              border: isSelected ? '1px solid var(--accent-turquoise)' : '1px solid var(--border-subtle)',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              opacity: c.isFrozen ? 0.65 : 1
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#fff', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <span>{c.cardType.toUpperCase()} •••• {last4}</span>
+                                {c.isFrozen && <Lock size={11} color="#fbbf24" />}
+                              </div>
+                              <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                                {c.bankName} • Muddati: {c.expiry}
+                              </div>
+                            </div>
+                            <div style={{ fontSize: '12px', fontWeight: 800, color: c.balanceUzs >= calculateTotal() ? '#34d399' : '#f87171' }}>
+                              {c.balanceUzs.toLocaleString('uz-UZ')} UZS
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '8px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                          Karta raqami (16 xona)
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          autoComplete="off"
+                          placeholder="4532 0000 0000 0000"
+                          value={newCardNumber}
+                          onChange={(e) => handleNewCardNumberChange(e.target.value)}
+                          style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', background: '#070D1E', border: '1px solid var(--border-subtle)', color: '#fff', fontSize: '12.5px', fontFamily: 'monospace' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                          Muddati (OO/YY)
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          autoComplete="off"
+                          placeholder="08/29"
+                          value={newCardExpiry}
+                          onChange={(e) => handleNewCardExpiryChange(e.target.value)}
+                          style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', background: '#070D1E', border: '1px solid var(--border-subtle)', color: '#fff', fontSize: '12.5px', textAlign: 'center' }}
+                        />
+                      </div>
+                      <div style={{ gridColumn: '1 / -1', fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                        To‘liq karta raqami va CVV saqlanmaydi — faqat oxirgi 4 raqam vaucherda ko‘rsatiladi.
+                      </div>
+                    </div>
+                  )}
+
+                  {paymentError && (
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '6px',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      background: 'rgba(239, 68, 68, 0.14)',
+                      border: '1px solid rgba(239, 68, 68, 0.4)',
+                      color: '#fecaca',
+                      fontSize: '11.5px'
+                    }}>
+                      <AlertTriangle size={14} color="#f87171" style={{ flexShrink: 0, marginTop: '1px' }} />
+                      <span>{paymentError}</span>
+                    </div>
+                  )}
+                </div>
+
                 {/* Total Price Summary */}
                 <div style={{ padding: '12px', borderRadius: '10px', background: 'rgba(0, 168, 150, 0.1)', border: '1px solid var(--border-active)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{tH.totalPrice} (2 kecha):</span>
+                  <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{tH.totalPrice} ({getNightsCount()} kecha):</span>
                   <span style={{ fontSize: '17px', fontWeight: 900, color: 'var(--accent-turquoise)' }}>
                     {calculateTotal().toLocaleString('uz-UZ')} UZS
                   </span>

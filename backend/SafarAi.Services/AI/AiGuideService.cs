@@ -14,7 +14,7 @@ public class AiGuideService : IAIGuideService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly IConfiguration _configuration;
-    private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(25) };
 
     public AiGuideService(ApplicationDbContext dbContext, IConfiguration configuration)
     {
@@ -28,23 +28,43 @@ public class AiGuideService : IAIGuideService
 
         // 1. Check if external LLM API (OpenAI / Gemini / Groq) is configured
         var openAiKey = _configuration["AiProvider:OpenAiApiKey"] ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY");
-        var geminiKey = _configuration["AiProvider:GeminiApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        var geminiKey = _configuration["AiProvider:GeminiApiKey"] ?? _configuration["AiProvider:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
         var groqKey = _configuration["AiProvider:GroqApiKey"] ?? Environment.GetEnvironmentVariable("GROQ_API_KEY");
 
-        if (!string.IsNullOrWhiteSpace(openAiKey))
+        var requestedProvider = (request.Provider ?? "gemini").ToLowerInvariant();
+
+        if (requestedProvider == "gemini")
+        {
+            if (!string.IsNullOrWhiteSpace(geminiKey))
+            {
+                var geminiReply = await CallGeminiAsync(geminiKey, request);
+                if (geminiReply != null) return geminiReply;
+            }
+        }
+        else if (requestedProvider == "chatgpt" || requestedProvider == "openai")
+        {
+            if (!string.IsNullOrWhiteSpace(openAiKey))
+            {
+                var openAiReply = await CallOpenAiAsync(openAiKey, request);
+                if (openAiReply != null) return openAiReply;
+            }
+        }
+
+        // Fallbacks across providers if primary didn't respond
+        if (requestedProvider != "gemini" && !string.IsNullOrWhiteSpace(geminiKey))
+        {
+            var geminiReply = await CallGeminiAsync(geminiKey, request);
+            if (geminiReply != null) return geminiReply;
+        }
+        else if (requestedProvider != "chatgpt" && requestedProvider != "openai" && !string.IsNullOrWhiteSpace(openAiKey))
         {
             var openAiReply = await CallOpenAiAsync(openAiKey, request);
             if (openAiReply != null) return openAiReply;
         }
-        else if (!string.IsNullOrWhiteSpace(groqKey))
+        else if (requestedProvider != "groq" && !string.IsNullOrWhiteSpace(groqKey))
         {
             var groqReply = await CallGroqAsync(groqKey, request);
             if (groqReply != null) return groqReply;
-        }
-        else if (!string.IsNullOrWhiteSpace(geminiKey))
-        {
-            var geminiReply = await CallGeminiAsync(geminiKey, request);
-            if (geminiReply != null) return geminiReply;
         }
 
         // 2. Intelligent Built-in Generative Multi-Lingual RAG Engine (Zero API Key required, 100% reliable)
@@ -175,59 +195,116 @@ public class AiGuideService : IAIGuideService
 
     private async Task<AiChatResponseDto?> CallGeminiAsync(string apiKey, AiChatRequestDto request)
     {
-        try
+        var systemPrompt = BuildSystemPrompt(request.Language, request.Persona, request.ContextPlaceName);
+        var configuredModel = _configuration["AiProvider:ModelName"];
+        if (string.IsNullOrWhiteSpace(configuredModel) || configuredModel.Contains("3.8"))
         {
-            var systemPrompt = BuildSystemPrompt(request.Language, request.Persona);
-            var url = $"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={apiKey}";
+            configuredModel = "gemini-flash-latest";
+        }
 
-            var contents = new List<object>();
-            contents.Add(new { role = "user", parts = new[] { new { text = systemPrompt + "\n\nUser Question: " + request.Message } } });
+        var candidateModels = new[] { configuredModel, "gemini-flash-latest", "gemini-flash-lite-latest" }
+            .Distinct(StringComparer.OrdinalIgnoreCase);
 
-            var payload = new { contents };
-            using var req = new HttpRequestMessage(HttpMethod.Post, url);
-            req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-
-            var res = await _httpClient.SendAsync(req);
-            if (res.IsSuccessStatusCode)
+        var contents = new List<object>();
+        if (request.History != null)
+        {
+            foreach (var h in request.History.TakeLast(10))
             {
-                var json = await res.Content.ReadAsStringAsync();
-                using var doc = JsonDocument.Parse(json);
-                var text = doc.RootElement
-                    .GetProperty("candidates")[0]
-                    .GetProperty("content")
-                    .GetProperty("parts")[0]
-                    .GetProperty("text")
-                    .GetString();
-
-                if (!string.IsNullOrEmpty(text))
-                {
-                    return new AiChatResponseDto(
-                        ConversationId: request.ConversationId ?? Guid.NewGuid(),
-                        Reply: text,
-                        Language: request.Language,
-                        SuggestedFollowUps: GenerateSmartFollowUps(request.Message, request.Language)
-                    );
-                }
+                if (string.IsNullOrWhiteSpace(h.Content)) continue;
+                var role = h.Role.Equals("user", StringComparison.OrdinalIgnoreCase) ? "user" : "model";
+                contents.Add(new { role, parts = new[] { new { text = h.Content } } });
             }
         }
-        catch (Exception ex)
+        contents.Add(new { role = "user", parts = new[] { new { text = request.Message } } });
+
+        var payloadJson = JsonSerializer.Serialize(new
         {
-            Console.WriteLine($"[AiGuide] Gemini API exception: {ex.Message}");
+            system_instruction = new { parts = new[] { new { text = systemPrompt } } },
+            contents,
+            generationConfig = new
+            {
+                temperature = 0.7,
+                maxOutputTokens = 1200
+            }
+        });
+
+        foreach (var modelName in candidateModels)
+        {
+            try
+            {
+                var url = $"https://generativelanguage.googleapis.com/v1beta/models/{modelName}:generateContent?key={apiKey.Trim()}";
+                using var req = new HttpRequestMessage(HttpMethod.Post, url);
+                req.Content = new StringContent(payloadJson, Encoding.UTF8, "application/json");
+
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(7));
+                var res = await _httpClient.SendAsync(req, cts.Token);
+                if (res.IsSuccessStatusCode)
+                {
+                    var json = await res.Content.ReadAsStringAsync(cts.Token);
+                    using var doc = JsonDocument.Parse(json);
+                    if (doc.RootElement.TryGetProperty("candidates", out var cands) && cands.GetArrayLength() > 0)
+                    {
+                        var text = cands[0]
+                            .GetProperty("content")
+                            .GetProperty("parts")[0]
+                            .GetProperty("text")
+                            .GetString();
+
+                        if (!string.IsNullOrWhiteSpace(text))
+                        {
+                            return new AiChatResponseDto(
+                                ConversationId: request.ConversationId ?? Guid.NewGuid(),
+                                Reply: text.Trim(),
+                                Language: request.Language,
+                                SuggestedFollowUps: GenerateSmartFollowUps(request.Message, request.Language)
+                            );
+                        }
+                    }
+                }
+                else
+                {
+                    var errBody = await res.Content.ReadAsStringAsync();
+                    Console.WriteLine($"[AiGuide] Gemini model '{modelName}' returned {(int)res.StatusCode}: {errBody}");
+                    if ((int)res.StatusCode == 400 || (int)res.StatusCode == 401 || (int)res.StatusCode == 403)
+                    {
+                        break; // Invalid key or bad request; no need to retry other models
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[AiGuide] Gemini model '{modelName}' exception: {ex.Message}");
+            }
         }
+
         return null;
     }
 
-    private static string BuildSystemPrompt(string language, string? persona)
+    private static string BuildSystemPrompt(string language, string? persona, string? contextPlaceName = null)
     {
         var roleDesc = persona switch
         {
-            "historian" => "You are 'Tarixchi Bobo', an erudite Silk Road historian and scholar of the Timurid and Sogdian empires. You speak with deep wisdom and vivid historical narratives.",
-            "local" => "You are a warm, energetic local Uzbek friend from Tashkent/Samarkand. You give honest insider tips about the tastiest street plov, hidden alleys, haggling at bazaars, and budget travel.",
-            _ => "You are SAFAR AI, the premier smart, conversational, and highly knowledgeable AI Tour Guide for Uzbekistan."
+            "historian" => "You are 'Tarixchi Olim', an erudite Silk Road historian and scholar of the Timurid, Sogdian, and Khorezmian civilizations. You speak with deep wisdom and vivid historical accuracy.",
+            "local" => "You are a warm, energetic local Uzbek friend from Tashkent/Samarkand. You give honest insider tips about authentic street plov, hidden mahalla alleys, bazaar bargaining, and budget travel.",
+            "navigator" => "You are 'Marshrut & Transport Ustasi', an expert Uzbekistan travel logistics planner specializing in Afrosiyob & Sharq trains, intercity routes, Yandex Go taxis, hotels, currency exchange, and step-by-step itineraries.",
+            _ => "You are SAFAR AI, the premier intelligent AI Tour Guide and travel assistant for Uzbekistan."
         };
 
-        return $"{roleDesc} You have comprehensive knowledge of all 14 regions of Uzbekistan. " +
-               $"IMPORTANT: Respond COMPLETELY and FLUENTLY in {language} language. Use clear Markdown formatting with bullet points, bold highlights, practical tips, and emojis.";
+        var langInstruction = (language ?? "uz").ToLowerInvariant() switch
+        {
+            "uz" => "Uzbek (O'zbek tili, lotin alifbosida, tabiiy va ravon)",
+            "ru" => "Russian (Русский язык, грамотно и естественно)",
+            "en" => "English (natural, clear, and helpful)",
+            _ => language
+        };
+
+        var placeCtx = string.IsNullOrWhiteSpace(contextPlaceName)
+            ? ""
+            : $" The user is currently asking in the context of: {contextPlaceName}.";
+
+        return $"{roleDesc} You have comprehensive knowledge of all 14 regions of Uzbekistan (Tashkent, Samarkand, Bukhara, Khiva/Khorezm, Fergana Valley, Karshi, Termez, Nukus/Aral Sea, Zaamin, Chimgan), " +
+               $"historical monuments, Afrosiyob & Sharq trains, local cuisine, cultural etiquette, and practical travel logistics.{placeCtx} " +
+               $"IMPORTANT: Respond COMPLETELY and FLUENTLY in {langInstruction}. Remember prior messages in the conversation. Use clean Markdown formatting with bullet points, bold highlights, and practical tips.";
     }
 
     private async Task<AiChatResponseDto> GenerateSmartRagResponseAsync(Guid conversationId, AiChatRequestDto request)

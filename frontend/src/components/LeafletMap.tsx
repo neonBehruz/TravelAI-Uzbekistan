@@ -1,9 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Place } from '../types';
-import { Volume2, Navigation, Star } from 'lucide-react';
+import { Volume2, Navigation, Star, Map as MapIcon, Moon, Layers } from 'lucide-react';
 import { useAudioGuide } from '../context/AudioGuideContext';
 
 interface LeafletMapProps {
@@ -15,6 +15,42 @@ interface LeafletMapProps {
   userLocation?: { latitude: number; longitude: number };
   routeCoordinates?: [number, number][];
 }
+
+type MapLayerId = 'osm' | 'dark' | 'satellite';
+
+interface MapLayerOption {
+  id: MapLayerId;
+  label: string;
+  url: string;
+  attribution: string;
+  className?: string;
+  maxZoom: number;
+}
+
+const MAP_LAYERS: Record<MapLayerId, MapLayerOption> = {
+  osm: {
+    id: 'osm',
+    label: 'Standart',
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 19
+  },
+  dark: {
+    id: 'dark',
+    label: 'Tungi',
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    className: 'leaflet-dark-tiles',
+    maxZoom: 19
+  },
+  satellite: {
+    id: 'satellite',
+    label: 'Sputnik',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: '&copy; Esri &mdash; Satellite Imagery',
+    maxZoom: 18
+  }
+};
 
 // Custom Marker Icons
 const createCustomIcon = (color: string, isSelected: boolean) => {
@@ -81,6 +117,8 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
   routeCoordinates
 }) => {
   const { playAudio } = useAudioGuide();
+  const [activeLayer, setActiveLayer] = useState<MapLayerId>('osm');
+  const currentLayer = MAP_LAYERS[activeLayer];
 
   return (
     <div style={{ width: '100%', height: '100%', borderRadius: 'var(--radius-lg)', overflow: 'hidden', position: 'relative' }}>
@@ -92,10 +130,13 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
       >
         <ChangeView center={center} zoom={zoom} />
 
-        {/* CartoDB Dark Matter tile layer for luxury dark theme */}
+        {/* Free, high-res tile layer without watermark */}
         <TileLayer
-          attribution='&copy; <a href="https://carto.com/">CARTO</a>'
-          url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+          key={activeLayer}
+          attribution={currentLayer.attribution}
+          url={currentLayer.url}
+          className={currentLayer.className}
+          maxZoom={currentLayer.maxZoom}
         />
 
         {/* User GPS Marker */}
@@ -183,6 +224,52 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
           />
         )}
       </MapContainer>
+
+      {/* Floating Map Layer Switcher */}
+      <div style={{
+        position: 'absolute',
+        bottom: '16px',
+        left: '16px',
+        zIndex: 1000,
+        display: 'flex',
+        alignItems: 'center',
+        background: 'rgba(7, 13, 30, 0.88)',
+        backdropFilter: 'blur(12px)',
+        border: '1px solid rgba(255, 255, 255, 0.15)',
+        borderRadius: '30px',
+        padding: '3px',
+        boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+        gap: '3px'
+      }}>
+        {(Object.values(MAP_LAYERS) as MapLayerOption[]).map((layer) => (
+          <button
+            key={layer.id}
+            type="button"
+            onClick={() => setActiveLayer(layer.id)}
+            style={{
+              background: activeLayer === layer.id ? 'var(--accent-turquoise, #00A896)' : 'transparent',
+              color: activeLayer === layer.id ? '#ffffff' : 'rgba(255, 255, 255, 0.75)',
+              border: 'none',
+              borderRadius: '20px',
+              padding: '6px 12px',
+              fontSize: '11px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              transition: 'all 0.2s ease'
+            }}
+            title={`${layer.label} xarita ko'rinishi`}
+          >
+            {layer.id === 'osm' && <MapIcon size={13} />}
+            {layer.id === 'dark' && <Moon size={13} />}
+            {layer.id === 'satellite' && <Layers size={13} />}
+            <span>{layer.label}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 };
+

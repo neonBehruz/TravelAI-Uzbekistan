@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Utensils,
   Clock,
@@ -54,7 +54,7 @@ export interface DishItem {
   }>;
 }
 
-const ALL_NATIONAL_DISHES: DishItem[] = [
+export const ALL_NATIONAL_DISHES: DishItem[] = [
   // --- SIRDARYO (SYRDARYA) SPECIALTIES ---
   {
     id: 'sirdaryo-fried-fish',
@@ -407,7 +407,43 @@ const ALL_NATIONAL_DISHES: DishItem[] = [
   }
 ];
 
-export const GastronomyPlovPage: React.FC<{ onOpenMap?: () => void }> = ({ onOpenMap }) => {
+interface GastronomyPlovPageProps {
+  onOpenMap?: () => void;
+  onOpenDishDetails?: (dishId: string, city: string) => void;
+}
+
+export function getDynamicDishData(dish: DishItem, city: string) {
+  const regional = dish.regionalPricing[city];
+  if (regional) {
+    return {
+      priceRange: regional.priceRange,
+      rating: regional.rating,
+      isNative: regional.isNative,
+      spots: regional.localSpots
+    };
+  }
+
+  const isOrigin = dish.originCity.toLowerCase() === city.toLowerCase();
+  const multiplier = city === 'Tashkent' ? 1.25 : city === 'Samarkand' ? 1.05 : 0.95;
+  const priceMin = Math.round((dish.basePriceUZS * multiplier * 0.9) / 1000) * 1000;
+  const priceMax = Math.round((dish.basePriceUZS * multiplier * 1.25) / 1000) * 1000;
+
+  return {
+    priceRange: `${priceMin.toLocaleString()} - ${priceMax.toLocaleString()} UZS`,
+    rating: isOrigin ? dish.baseRating : Math.max(4.65, Number((dish.baseRating - 0.18).toFixed(2))),
+    isNative: isOrigin,
+    spots: [
+      {
+        name: `${city} Markaziy Milliy Taomlar Choyxonasi`,
+        address: `${city} shahar markazi`,
+        rating: 4.82,
+        highlight: "Mahalliy an'anaviy uslubda"
+      }
+    ]
+  };
+}
+
+export const GastronomyPlovPage: React.FC<GastronomyPlovPageProps> = ({ onOpenMap, onOpenDishDetails }) => {
   const { location, setManualCity } = useLocation();
 
   const [selectedCityFilter, setSelectedCityFilter] = useState<string>(() => location.city || 'Syrdarya');
@@ -415,6 +451,18 @@ export const GastronomyPlovPage: React.FC<{ onOpenMap?: () => void }> = ({ onOpe
   const [onlyLocalDishes, setOnlyLocalDishes] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDish, setSelectedDish] = useState<DishItem>(ALL_NATIONAL_DISHES[0]);
+  const detailPanelRef = useRef<HTMLDivElement | null>(null);
+
+  const handleSelectDish = (dish: DishItem) => {
+    setSelectedDish(dish);
+    if (onOpenDishDetails) {
+      onOpenDishDetails(dish.id, selectedCityFilter);
+      return;
+    }
+    setTimeout(() => {
+      detailPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
 
   // Keep synced if user location changes
   useEffect(() => {
@@ -466,38 +514,6 @@ export const GastronomyPlovPage: React.FC<{ onOpenMap?: () => void }> = ({ onOpe
       return bNative - aNative; // Native dishes first
     });
   }, [selectedCategory, searchQuery, selectedCityFilter, onlyLocalDishes]);
-
-  // Compute dynamic price, rating and restaurant spots for the active region
-  const getDynamicDishData = (dish: DishItem, city: string) => {
-    const regional = dish.regionalPricing[city];
-    if (regional) {
-      return {
-        priceRange: regional.priceRange,
-        rating: regional.rating,
-        isNative: regional.isNative,
-        spots: regional.localSpots
-      };
-    }
-
-    const isOrigin = dish.originCity.toLowerCase() === city.toLowerCase();
-    const multiplier = city === 'Tashkent' ? 1.25 : city === 'Samarkand' ? 1.05 : 0.95;
-    const priceMin = Math.round((dish.basePriceUZS * multiplier * 0.9) / 1000) * 1000;
-    const priceMax = Math.round((dish.basePriceUZS * multiplier * 1.25) / 1000) * 1000;
-
-    return {
-      priceRange: `${priceMin.toLocaleString()} - ${priceMax.toLocaleString()} UZS`,
-      rating: isOrigin ? dish.baseRating : Math.max(4.65, Number((dish.baseRating - 0.18).toFixed(2))),
-      isNative: isOrigin,
-      spots: [
-        {
-          name: `${city} Markaziy Milliy Taomlar Choyxonasi`,
-          address: `${city} shahar markazi`,
-          rating: 4.82,
-          highlight: "Mahalliy an'anaviy uslubda"
-        }
-      ]
-    };
-  };
 
   const currentDishDynamic = getDynamicDishData(selectedDish, selectedCityFilter);
   const isSelectedDishNative = selectedDish.originCity.toLowerCase() === selectedCityFilter.toLowerCase();
@@ -657,11 +673,12 @@ export const GastronomyPlovPage: React.FC<{ onOpenMap?: () => void }> = ({ onOpe
           const dynamic = getDynamicDishData(dish, selectedCityFilter);
           const isSelected = selectedDish.id === dish.id;
           const isNativeToCurrentCity = dish.originCity.toLowerCase() === selectedCityFilter.toLowerCase();
+          const primarySpot = dynamic.spots[0];
 
           return (
             <div
               key={dish.id}
-              onClick={() => setSelectedDish(dish)}
+              onClick={() => handleSelectDish(dish)}
               className="glass-panel"
               style={{
                 borderRadius: '16px',
@@ -753,15 +770,77 @@ export const GastronomyPlovPage: React.FC<{ onOpenMap?: () => void }> = ({ onOpe
                 <p style={{
                   fontSize: '12px',
                   color: 'var(--text-secondary)',
-                  lineHeight: 1.4,
+                  lineHeight: 1.45,
                   margin: 0,
                   display: '-webkit-box',
-                  WebkitLineClamp: 2,
+                  WebkitLineClamp: 3,
                   WebkitBoxOrient: 'vertical',
                   overflow: 'hidden'
                 }}>
                   {dish.description}
                 </p>
+
+                {/* Ingredients preview */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '2px' }}>
+                  {dish.ingredients.slice(0, 3).map((ing, i) => (
+                    <span
+                      key={i}
+                      style={{
+                        fontSize: '10.5px',
+                        padding: '2px 7px',
+                        borderRadius: '6px',
+                        background: 'rgba(255, 255, 255, 0.05)',
+                        border: '1px solid rgba(255, 255, 255, 0.08)',
+                        color: 'var(--text-secondary)'
+                      }}
+                    >
+                      {ing}
+                    </span>
+                  ))}
+                  {dish.ingredients.length > 3 && (
+                    <span style={{ fontSize: '10.5px', color: 'var(--text-gold)', padding: '2px 4px', fontWeight: 700 }}>
+                      +{dish.ingredients.length - 3}
+                    </span>
+                  )}
+                </div>
+
+                {/* Primary Spot Address & Phone */}
+                {primarySpot && (
+                  <div style={{
+                    fontSize: '11px',
+                    color: 'var(--text-secondary)',
+                    background: 'rgba(7, 13, 30, 0.5)',
+                    border: '1px solid rgba(255,255,255,0.06)',
+                    borderRadius: '8px',
+                    padding: '7px 9px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#e2e8f0' }}>
+                      <MapPin size={11} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {primarySpot.name} — {primarySpot.address}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <Phone size={11} color="var(--accent-turquoise)" style={{ flexShrink: 0 }} />
+                      {primarySpot.phone ? (
+                        <a
+                          href={`tel:${primarySpot.phone.replace(/\s+/g, '')}`}
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ color: 'var(--accent-turquoise)', fontWeight: 700, textDecoration: 'none' }}
+                        >
+                          {primarySpot.phone}
+                        </a>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                          Telefon raqami kiritilmagan
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
                   <div>
@@ -781,9 +860,10 @@ export const GastronomyPlovPage: React.FC<{ onOpenMap?: () => void }> = ({ onOpe
         })}
       </div>
 
-      {/* SELECTED DISH COMPREHENSIVE DETAIL PANEL */}
-      {selectedDish && (
+      {/* SELECTED DISH COMPREHENSIVE DETAIL PANEL (fallback only when no separate details route handler is passed) */}
+      {!onOpenDishDetails && selectedDish && (
         <div
+          ref={detailPanelRef}
           className="glass-panel"
           style={{
             borderRadius: '20px',
@@ -792,7 +872,8 @@ export const GastronomyPlovPage: React.FC<{ onOpenMap?: () => void }> = ({ onOpe
             background: 'linear-gradient(135deg, rgba(7, 13, 30, 0.98), rgba(13, 22, 48, 0.95))',
             display: 'flex',
             flexDirection: 'column',
-            gap: '20px'
+            gap: '20px',
+            scrollMarginTop: '90px'
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
@@ -835,7 +916,7 @@ export const GastronomyPlovPage: React.FC<{ onOpenMap?: () => void }> = ({ onOpe
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
             <div style={{ padding: '16px', borderRadius: '12px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-subtle)' }}>
               <h4 style={{ fontSize: '13px', color: 'var(--text-gold)', fontWeight: 800, marginBottom: '8px' }}>
-                🥗 Asosiy Masalliqlar:
+                🥗 Nimadan tayyorlanadi (Asosiy masalliqlar):
               </h4>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                 {selectedDish.ingredients.map((ing, i) => (
@@ -881,11 +962,29 @@ export const GastronomyPlovPage: React.FC<{ onOpenMap?: () => void }> = ({ onOpe
                     gap: '6px'
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                     <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#fff' }}>{spot.name}</span>
-                    <span style={{ fontSize: '11px', color: 'var(--accent-gold)', fontWeight: 800 }}>★ {spot.rating}</span>
+                    <span style={{ fontSize: '11px', color: 'var(--accent-gold)', fontWeight: 800, flexShrink: 0 }}>★ {spot.rating}</span>
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{spot.address}</div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'flex-start', gap: '6px' }}>
+                    <MapPin size={13} color="var(--accent-gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
+                    <span>{spot.address}</span>
+                  </div>
+                  <div style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Phone size={13} color="var(--accent-turquoise)" style={{ flexShrink: 0 }} />
+                    {spot.phone ? (
+                      <a
+                        href={`tel:${spot.phone.replace(/\s+/g, '')}`}
+                        style={{ color: 'var(--accent-turquoise)', fontWeight: 700, textDecoration: 'none' }}
+                      >
+                        {spot.phone}
+                      </a>
+                    ) : (
+                      <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                        Telefon raqami kiritilmagan
+                      </span>
+                    )}
+                  </div>
                   {spot.highlight && (
                     <div style={{ fontSize: '11px', color: 'var(--accent-turquoise)', fontStyle: 'italic' }}>
                       "{spot.highlight}"

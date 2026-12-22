@@ -336,7 +336,7 @@ export const ScanPlacePage: React.FC<ScanPlacePageProps> = ({ onNavigatePlace })
           style={{ padding: '8px 16px', fontSize: '12.5px', gap: '6px' }}
         >
           <PlusCircle size={15} />
-          <span>+ Yangi Obida Qo‘shish</span>
+          <span>Yangi Obida Qo‘shish</span>
         </button>
       </div>
 

@@ -333,91 +333,103 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onSwitchMode, onSucc
     <div style={{
       minHeight: '100vh',
       display: 'flex',
+      flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'center',
-      padding: '24px',
+      padding: '16px',
       position: 'relative',
-      overflow: 'hidden',
+      overflowX: 'hidden',
+      overflowY: 'auto',
       backgroundColor: '#070D1E'
     }}>
       {/* Full-Screen WebGL Silk Road Shader Background */}
       <SilkRoadShader style={{ opacity: 0.75, zIndex: 0 }} />
 
-      {/* Top Left Back Button */}
-      {onBack && (
-        <button
-          onClick={onBack}
-          style={{
-            position: 'absolute',
-            top: '24px',
-            left: '24px',
+      <div style={{
+        width: '100%',
+        maxWidth: isOtpStep || internalMode === 'forgot-password' ? '460px' : internalMode === 'register' ? '500px' : '440px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '14px',
+        position: 'relative',
+        zIndex: 2
+      }}>
+        {/* Top Bar: Back + Language Switcher aligned cleanly with card */}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: onBack ? 'space-between' : 'flex-end',
+          gap: '10px',
+          width: '100%'
+        }}>
+          {onBack && (
+            <button
+              onClick={onBack}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: 'rgba(255, 255, 255, 0.08)',
+                backdropFilter: 'blur(12px)',
+                border: '1px solid var(--border-subtle)',
+                color: '#fff',
+                padding: '8px 14px',
+                borderRadius: 'var(--radius-full)',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                transition: 'all 0.2s ease',
+                boxShadow: '0 4px 15px rgba(0, 0, 0, 0.3)'
+              }}
+            >
+              <ArrowLeft size={16} color="var(--accent-turquoise)" />
+              <span>{t('back')}</span>
+            </button>
+          )}
+
+          <div style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
-            background: 'rgba(255, 255, 255, 0.08)',
+            gap: '6px',
+            background: 'rgba(7, 13, 30, 0.85)',
             backdropFilter: 'blur(12px)',
             border: '1px solid var(--border-subtle)',
-            color: '#fff',
-            padding: '8px 16px',
+            padding: '6px 12px',
             borderRadius: 'var(--radius-full)',
-            fontSize: '13px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            zIndex: 3,
-            transition: 'all 0.2s ease',
             boxShadow: '0 4px 15px rgba(0, 0, 0, 0.3)'
-          }}
-        >
-          <ArrowLeft size={16} color="var(--accent-turquoise)" />
-          <span>{t('back')}</span>
-        </button>
-      )}
-
-      {/* Top Right Language Switcher */}
-      <div style={{
-        position: 'absolute',
-        top: '24px',
-        right: '24px',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        zIndex: 3
-      }}>
-        <Globe size={16} color="var(--accent-turquoise)" />
-        <select
-          value={currentLanguage}
-          onChange={(e) => setLanguage(e.target.value as any)}
-          style={{
-            background: 'rgba(7, 13, 30, 0.85)',
-            border: '1px solid var(--border-subtle)',
-            color: '#fff',
-            padding: '6px 14px',
-            borderRadius: 'var(--radius-full)',
-            fontSize: '12px',
-            fontWeight: 700,
-            cursor: 'pointer',
-            outline: 'none'
-          }}
-        >
-          {languages.map((l) => (
-            <option key={l.code} value={l.code} style={{ background: '#0D1630', color: '#fff' }}>
-              {l.nativeName || l.name}
-            </option>
-          ))}
-        </select>
-      </div>
+          }}>
+            <Globe size={15} color="var(--accent-turquoise)" />
+            <select
+              value={currentLanguage}
+              onChange={(e) => setLanguage(e.target.value as any)}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#fff',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                outline: 'none'
+              }}
+            >
+              {languages.map((l) => (
+                <option key={l.code} value={l.code} style={{ background: '#0D1630', color: '#fff' }}>
+                  {l.nativeName || l.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
 
       <div className="glass-panel" style={{
         width: '100%',
-        maxWidth: isOtpStep || internalMode === 'forgot-password' ? '460px' : internalMode === 'register' ? '500px' : '440px',
-        padding: '36px 32px',
+        padding: 'clamp(22px, 5vw, 34px) clamp(18px, 5vw, 30px)',
         borderRadius: '24px',
         border: '1px solid var(--border-active)',
         boxShadow: '0 25px 70px rgba(0,0,0,0.7)',
         background: 'rgba(13, 22, 48, 0.92)',
         backdropFilter: 'blur(24px)',
-        position: 'relative',
-        zIndex: 2
+        position: 'relative'
       }}>
         {/* Header */}
         <div style={{ textAlign: 'center', marginBottom: '24px' }}>
@@ -1093,15 +1105,15 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onSwitchMode, onSucc
                 alignItems: 'center',
                 marginTop: '2px'
               }}>
-                <span>Demo hisoblar:</span>
+                <span>{currentLanguage === 'uz' ? 'Demo hisoblar:' : currentLanguage === 'ru' ? 'Демо-аккаунты:' : 'Demo accounts:'}</span>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
                     type="button"
-                    title="Sayyoh sifatida kirish (tourist@safarai.com / Tourist123!)"
+                    title="tourist@safarai.com / Tourist123!"
                     onClick={() => handleQuickDemo('tourist@safarai.com', 'Tourist123!')}
                     style={{ background: 'none', border: 'none', color: 'var(--accent-gold)', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
                   >
-                    Sayyoh
+                    {currentLanguage === 'uz' ? 'Sayyoh' : currentLanguage === 'ru' ? 'Турист' : 'Tourist'}
                   </button>
                   <span>|</span>
                   <button
@@ -1171,6 +1183,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onSwitchMode, onSucc
           )}
         </div>
       )}
+      </div>
       </div>
     </div>
   );

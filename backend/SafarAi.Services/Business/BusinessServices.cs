@@ -827,53 +827,49 @@ public class AdminService : IAdminService
         var totalDestinations = await _dbContext.Destinations.CountAsync();
         var totalPlaces = await _dbContext.Places.CountAsync();
         var totalTrips = await _dbContext.Trips.CountAsync();
+        var totalTranslations = await _dbContext.TranslationHistories.CountAsync();
+        var totalAiRequests = totalTranslations;
 
-        var touristCountries = new List<CountryStatDto>
-        {
-            new("Germany", 340, 28.5),
-            new("France", 260, 21.8),
-            new("United States", 190, 15.9),
-            new("Japan", 145, 12.1),
-            new("South Korea", 120, 10.0),
-            new("Turkey", 95, 7.9),
-            new("United Kingdom", 45, 3.8)
-        };
+        // Real tourist country breakdown (exclude Admin accounts)
+        var nonAdminUsers = await _dbContext.Users
+            .Where(u => u.Role != SafarAi.Core.Enums.UserRole.Admin)
+            .ToListAsync();
+
+        var touristTotal = nonAdminUsers.Count;
+        var touristCountries = nonAdminUsers
+            .GroupBy(u => string.IsNullOrWhiteSpace(u.Country) ? "Unknown" : u.Country.Trim())
+            .Select(g => new CountryStatDto(
+                g.Key,
+                g.Count(),
+                touristTotal > 0 ? Math.Round(g.Count() * 100.0 / touristTotal, 1) : 0.0
+            ))
+            .OrderByDescending(c => c.Count)
+            .ToList();
 
         var topVisited = await _dbContext.Places
             .Include(p => p.Destination)
             .OrderByDescending(p => p.ReviewCount)
             .Take(5)
-            .Select(p => new PopularPlaceStatDto(p.Name, p.Destination != null ? p.Destination.Name : "Samarkand", p.ReviewCount * 12, p.Rating))
+            .Select(p => new PopularPlaceStatDto(p.Name, p.Destination != null ? p.Destination.Name : "Uzbekistan", p.ReviewCount, p.Rating))
             .ToListAsync();
 
-        var languages = new List<PopularLanguageStatDto>
-        {
-            new("English", "en", 1450),
-            new("Russian", "ru", 890),
-            new("Uzbek", "uz", 640),
-            new("German", "de", 430),
-            new("French", "fr", 310),
-            new("Turkish", "tr", 290),
-            new("Chinese", "zh", 210),
-            new("Korean", "ko", 180)
-        };
+        var languages = nonAdminUsers
+            .GroupBy(u => string.IsNullOrWhiteSpace(u.PreferredLanguage) ? "uz" : u.PreferredLanguage.Trim().ToLowerInvariant())
+            .Select(g => new PopularLanguageStatDto(g.Key.ToUpperInvariant(), g.Key, g.Count()))
+            .OrderByDescending(l => l.RequestCount)
+            .ToList();
 
-        var activityTimeline = new List<MonthlyActivityDto>
-        {
-            new("May", 340, 120, 2450),
-            new("Jun", 520, 230, 4890),
-            new("Jul", 780, 410, 8920),
-            new("Aug", 1150, 680, 14200)
-        };
+        var activityTimeline = new List<MonthlyActivityDto>();
+        var activeConnections = SafarAi.Services.Hubs.SafarHub.ActiveConnectionCount;
 
         return new AdminDashboardStatsDto(
             TotalUsers: totalUsers,
-            ActiveTourists: Math.Max(totalUsers * 8, 48),
-            TotalTripsGenerated: Math.Max(totalTrips * 15, 84),
-            TotalAiRequests: 18450,
+            ActiveTourists: activeConnections,
+            TotalTripsGenerated: totalTrips,
+            TotalAiRequests: totalAiRequests,
             TotalDestinations: totalDestinations,
             TotalPlaces: totalPlaces,
-            TotalRevenueUzs: 48500000m,
+            TotalRevenueUzs: 0m,
             TouristCountries: touristCountries,
             TopVisitedPlaces: topVisited,
             LanguageDistribution: languages,

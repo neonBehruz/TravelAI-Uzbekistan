@@ -239,11 +239,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </p>
 
             <div className="landing-hero-actions">
-              <button onClick={onStartPlanning} className="btn-primary landing-cta-primary">
-                <Sparkles size={18} />
-                <span>{t('planMyTripWithAi')}</span>
-                <ArrowRight size={16} />
-              </button>
             </div>
 
             {/* Quick Metrics */}

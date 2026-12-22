@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { speakTextUnified } from '../services/voiceTts';
 import {
   Languages,
   Mic,
@@ -20,14 +21,14 @@ import { api } from '../services/api';
 import { LanguageCode, SUPPORTED_LANGUAGES } from '../i18n/translations';
 
 const QUICK_LANGUAGE_PAIRS: { label: string; src: LanguageCode; tgt: LanguageCode }[] = [
-  { label: "🇺🇿 O'zbek ➡️ 🇬🇧 English", src: 'uz', tgt: 'en' },
-  { label: "🇬🇧 English ➡️ 🇺🇿 O'zbek", src: 'en', tgt: 'uz' },
-  { label: "🇺🇿 O'zbek ➡️ 🇷🇺 Русский", src: 'uz', tgt: 'ru' },
-  { label: "🇷🇺 Русский ➡️ 🇺🇿 O'zbek", src: 'ru', tgt: 'uz' },
-  { label: "🇺🇿 O'zbek ➡️ 🇹🇷 Türkçe", src: 'uz', tgt: 'tr' },
-  { label: "🇺🇿 O'zbek ➡️ 🇸🇦 العربية", src: 'uz', tgt: 'ar' },
-  { label: "🇺🇿 O'zbek ➡️ 🇨🇳 中文", src: 'uz', tgt: 'zh' },
-  { label: "🇺🇿 O'zbek ➡️ 🇩🇪 Deutsch", src: 'uz', tgt: 'de' }
+  { label: "O'zbek → English", src: 'uz', tgt: 'en' },
+  { label: "English → O'zbek", src: 'en', tgt: 'uz' },
+  { label: "O'zbek → Русский", src: 'uz', tgt: 'ru' },
+  { label: "Русский → O'zbek", src: 'ru', tgt: 'uz' },
+  { label: "O'zbek → Türkçe", src: 'uz', tgt: 'tr' },
+  { label: "O'zbek → العربية", src: 'uz', tgt: 'ar' },
+  { label: "O'zbek → 中文", src: 'uz', tgt: 'zh' },
+  { label: "O'zbek → Deutsch", src: 'uz', tgt: 'de' }
 ];
 
 const SPEECH_LANG_MAP: Record<string, string> = {
@@ -105,7 +106,7 @@ export const TranslatorPage: React.FC = () => {
   const { playAudio, isPlaying, stopAudio } = useAudioGuide();
 
   const isUzDefault = currentLanguage === 'uz' || !currentLanguage;
-  const [sourceLang, setSourceLang] = useState<LanguageCode>(() => (isUzDefault ? 'uz' : currentLanguage));
+  const [sourceLang, setSourceLang] = useState<LanguageCode | 'auto'>(() => (isUzDefault ? 'uz' : currentLanguage));
   const [targetLang, setTargetLang] = useState<LanguageCode>(() => (isUzDefault ? 'en' : 'uz'));
 
   const [inputText, setInputText] = useState(
@@ -129,52 +130,74 @@ export const TranslatorPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
+  const [translationError, setTranslationError] = useState<string | null>(null);
+  const [detectedSourceLang, setDetectedSourceLang] = useState<string | null>(null);
 
   const recognitionRef = useRef<any>(null);
+  const debounceTimerRef = useRef<number | null>(null);
 
-  const speakText = (text: string, lang: LanguageCode) => {
+  const speakText = (text: string, lang: string) => {
     if (!text) return;
     if (isPlaying) {
       stopAudio();
       return;
     }
 
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = SPEECH_LANG_MAP[lang] || 'en-US';
-      utterance.rate = 0.95;
-      utterance.pitch = 1.0;
-      window.speechSynthesis.speak(utterance);
-    } else {
-      playAudio('Translation', text, lang);
-    }
+    void speakTextUnified(text, lang === 'auto' ? 'uz' : lang);
   };
 
-  const handleTranslate = async (text: string, src = sourceLang, tgt = targetLang) => {
+  const handleTranslate = async (text: string, src: string = sourceLang, tgt: LanguageCode = targetLang) => {
     if (!text.trim()) {
       setTranslatedText('');
       setPhonetic('');
+      setTranslationError(null);
+      setDetectedSourceLang(null);
       return;
     }
     setLoading(true);
     setSpeechError(null);
+    setTranslationError(null);
     try {
       const res = await api.translateText(text, src, tgt);
       setTranslatedText(res.translatedText);
       setPhonetic(res.phoneticPronunciation || '');
+      if (src === 'auto' && res.sourceLanguage && res.sourceLanguage !== 'auto') {
+        setDetectedSourceLang(res.sourceLanguage);
+      } else {
+        setDetectedSourceLang(null);
+      }
       if (autoSpeak && res.translatedText) {
         speakText(res.translatedText, tgt);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Translation error:', err);
+      setTranslatedText('');
+      setPhonetic('');
+      setTranslationError(err?.message || "Tarjima xizmati vaqtincha javob bermadi. Qayta urinib ko'ring.");
     } finally {
       setLoading(false);
     }
   };
 
+  const scheduleDebouncedTranslate = (text: string) => {
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      void handleTranslate(text, sourceLang, targetLang);
+    }, 500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleSwap = () => {
-    const prevSrc = sourceLang;
+    const prevSrc: LanguageCode = sourceLang === 'auto' ? ((detectedSourceLang as LanguageCode) || 'uz') : sourceLang;
     const prevTgt = targetLang;
     const prevInput = inputText;
     const prevTranslated = translatedText;
@@ -183,7 +206,7 @@ export const TranslatorPage: React.FC = () => {
     setTargetLang(prevSrc);
     setInputText(prevTranslated || prevInput);
     if (prevTranslated) {
-      handleTranslate(prevTranslated, prevTgt, prevSrc);
+      void handleTranslate(prevTranslated, prevTgt, prevSrc);
     }
   };
 
@@ -276,17 +299,23 @@ export const TranslatorPage: React.FC = () => {
   };
 
   return (
-    <div style={{ maxWidth: '1000px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ maxWidth: '1200px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '24px', paddingBottom: '32px' }}>
       {/* Page Header */}
-      <div style={{ textAlign: 'center' }}>
-        <div className="badge-turquoise" style={{ marginBottom: '10px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+      <div className="glass-panel" style={{
+        padding: '28px 32px',
+        borderRadius: 'var(--radius-xl)',
+        background: 'linear-gradient(135deg, rgba(0, 168, 150, 0.16), rgba(13, 22, 48, 0.92), rgba(212, 175, 55, 0.1))',
+        border: '1px solid var(--border-active)',
+        textAlign: 'center'
+      }}>
+        <div className="badge-turquoise" style={{ marginBottom: '12px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
           <Languages size={15} color="var(--accent-turquoise)" />
           <span>SAFAR AI • Jonli 2 Tomonlama Ovozli Tarjimon</span>
         </div>
-        <h1 style={{ fontSize: '30px', color: '#fff', fontWeight: 900, letterSpacing: '-0.02em', margin: '0 0 8px' }}>
+        <h1 style={{ fontSize: '32px', color: '#fff', fontWeight: 900, letterSpacing: '-0.02em', margin: '0 0 10px' }}>
           Ovozli va Matnli Tezkor Tarjimon
         </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '15px', maxWidth: '620px', margin: '0 auto' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '15px', maxWidth: '680px', margin: '0 auto', lineHeight: 1.6 }}>
           O'zbek tilida gapiring yoki yozing — sun'iy intellekt uni darhol ingliz, rus, turk yoki boshqa tillarga tarjima qiladi va tabiiy ovoz bilan o'qib beradi.
         </p>
       </div>
@@ -295,10 +324,10 @@ export const TranslatorPage: React.FC = () => {
       <div style={{
         display: 'flex',
         alignItems: 'center',
+        justifyContent: 'center',
+        flexWrap: 'wrap',
         gap: '8px',
-        overflowX: 'auto',
-        padding: '4px 2px 10px',
-        scrollbarWidth: 'none'
+        padding: '2px 0'
       }}>
         {QUICK_LANGUAGE_PAIRS.map((pair, idx) => {
           const isSelected = sourceLang === pair.src && targetLang === pair.tgt;
@@ -307,14 +336,15 @@ export const TranslatorPage: React.FC = () => {
               key={idx}
               onClick={() => selectPair(pair.src, pair.tgt)}
               style={{
-                padding: '8px 14px',
+                padding: '7px 13px',
                 borderRadius: 'var(--radius-full)',
                 fontSize: '12.5px',
                 fontWeight: 700,
                 whiteSpace: 'nowrap',
                 border: isSelected ? '1px solid var(--accent-turquoise)' : '1px solid var(--border-subtle)',
-                background: isSelected ? 'rgba(0, 168, 150, 0.22)' : 'rgba(13, 22, 48, 0.65)',
+                background: isSelected ? 'linear-gradient(135deg, rgba(0, 168, 150, 0.28), rgba(5, 178, 210, 0.16))' : 'rgba(13, 22, 48, 0.72)',
                 color: isSelected ? '#fff' : 'var(--text-secondary)',
+                boxShadow: isSelected ? '0 0 14px rgba(0, 168, 150, 0.25)' : 'none',
                 cursor: 'pointer',
                 transition: 'all 0.2s ease'
               }}
@@ -327,43 +357,46 @@ export const TranslatorPage: React.FC = () => {
 
       {/* Language Switcher Bar */}
       <div className="glass-panel" style={{
-        padding: '14px 20px',
+        padding: '16px 22px',
         borderRadius: 'var(--radius-xl)',
-        display: 'flex',
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '12px',
-        background: 'rgba(13, 22, 48, 0.9)',
+        gap: '16px',
+        background: 'linear-gradient(135deg, rgba(13, 22, 48, 0.94), rgba(7, 13, 30, 0.96))',
         border: '1px solid var(--border-active)'
       }}>
         {/* Source Language Selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: '11px', color: 'var(--text-turquoise)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Sizning Tilingiz:
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <span style={{ fontSize: '11px', color: 'var(--text-turquoise)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            Sizning Tilingiz
           </span>
           <select
             value={sourceLang}
             onChange={(e) => {
-              const val = e.target.value as LanguageCode;
+              const val = e.target.value as LanguageCode | 'auto';
               setSourceLang(val);
-              handleTranslate(inputText, val, targetLang);
+              void handleTranslate(inputText, val, targetLang);
             }}
             style={{
-              background: 'var(--bg-secondary)',
+              width: '100%',
+              background: 'rgba(255, 255, 255, 0.04)',
               color: '#fff',
               border: '1px solid var(--border-subtle)',
-              padding: '8px 14px',
-              borderRadius: '10px',
+              padding: '10px 14px',
+              borderRadius: '12px',
               fontWeight: 700,
               fontSize: '14px',
               outline: 'none',
               cursor: 'pointer'
             }}
           >
+            <option value="auto" style={{ background: '#0D1630' }}>
+              ✨ Avtomatik aniqlash (Auto)
+            </option>
             {SUPPORTED_LANGUAGES.map((l) => (
               <option key={l.code} value={l.code} style={{ background: '#0D1630' }}>
-                {l.flag} {l.name}
+                {l.name}
               </option>
             ))}
           </select>
@@ -373,16 +406,25 @@ export const TranslatorPage: React.FC = () => {
         <button
           onClick={handleSwap}
           className="btn-secondary"
-          style={{ width: '42px', height: '42px', borderRadius: '50%', padding: 0 }}
+          style={{
+            width: '44px',
+            height: '44px',
+            borderRadius: '50%',
+            padding: 0,
+            marginTop: '16px',
+            border: '1px solid rgba(0, 168, 150, 0.4)',
+            background: 'rgba(0, 168, 150, 0.12)',
+            boxShadow: '0 0 14px rgba(0, 168, 150, 0.2)'
+          }}
           title="Tillarni almashtirish (Swap)"
         >
           <ArrowRightLeft size={18} color="var(--accent-turquoise)" />
         </button>
 
         {/* Target Language Selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: '11px', color: 'var(--text-gold)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Tarjima Qilinadigan Til:
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <span style={{ fontSize: '11px', color: 'var(--text-gold)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            Tarjima Qilinadigan Til
           </span>
           <select
             value={targetLang}
@@ -392,11 +434,12 @@ export const TranslatorPage: React.FC = () => {
               handleTranslate(inputText, sourceLang, val);
             }}
             style={{
-              background: 'var(--bg-secondary)',
+              width: '100%',
+              background: 'rgba(255, 255, 255, 0.04)',
               color: '#fff',
               border: '1px solid var(--border-subtle)',
-              padding: '8px 14px',
-              borderRadius: '10px',
+              padding: '10px 14px',
+              borderRadius: '12px',
               fontWeight: 700,
               fontSize: '14px',
               outline: 'none',
@@ -405,7 +448,7 @@ export const TranslatorPage: React.FC = () => {
           >
             {SUPPORTED_LANGUAGES.map((l) => (
               <option key={l.code} value={l.code} style={{ background: '#0D1630' }}>
-                {l.flag} {l.name}
+                {l.name}
               </option>
             ))}
           </select>
@@ -479,7 +522,9 @@ export const TranslatorPage: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-turquoise)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Asl Matn ({SUPPORTED_LANGUAGES.find((l) => l.code === sourceLang)?.name || sourceLang})
+                  Asl Matn ({sourceLang === 'auto'
+                    ? (detectedSourceLang ? `Aniqlangan: ${SUPPORTED_LANGUAGES.find((l) => l.code === detectedSourceLang)?.name || detectedSourceLang}` : 'Avtomatik')
+                    : (SUPPORTED_LANGUAGES.find((l) => l.code === sourceLang)?.name || sourceLang)})
                 </span>
               </div>
               {isListening && (
@@ -495,7 +540,7 @@ export const TranslatorPage: React.FC = () => {
               value={inputText}
               onChange={(e) => {
                 setInputText(e.target.value);
-                handleTranslate(e.target.value);
+                scheduleDebouncedTranslate(e.target.value);
               }}
               placeholder={sourceLang === 'uz' ? "Bu yerga o'zbekcha yozing yoki pastdagi mikrofoni bosib gapiring..." : "Type text or click microphone to speak..."}
               style={{
@@ -630,6 +675,38 @@ export const TranslatorPage: React.FC = () => {
                 <span style={{ color: 'var(--accent-turquoise)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span className="live-dot" /> Sun'iy intellekt tarjima qilmoqda...
                 </span>
+              ) : translationError ? (
+                <div style={{
+                  padding: '12px 14px',
+                  borderRadius: '10px',
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  color: '#FCA5A5',
+                  fontSize: '14px',
+                  fontWeight: 500,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  flexWrap: 'wrap'
+                }}>
+                  <span>⚠️ {translationError}</span>
+                  <button
+                    onClick={() => void handleTranslate(inputText, sourceLang, targetLang)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '8px',
+                      background: 'rgba(239, 68, 68, 0.25)',
+                      border: '1px solid rgba(239, 68, 68, 0.4)',
+                      color: '#fff',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Qayta urinish
+                  </button>
+                </div>
               ) : (
                 translatedText || "Tarjima bu yerda paydo bo'ladi."
               )}
@@ -683,7 +760,7 @@ export const TranslatorPage: React.FC = () => {
           <MessageSquare size={17} color="var(--accent-gold)" /> Sayyohlar Uchun Ko'p Ishlatiladigan Ibora va Savollar (1-Bosishda Tarjima)
         </h3>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '14px' }}>
           {COMMON_PHRASES.map((phrase, idx) => {
             const chosenText = sourceLang === 'uz' ? phrase.uz : phrase.en;
             return (

@@ -5,6 +5,7 @@ class SignalRService {
   private connection: signalR.HubConnection | null = null;
   private listeners: ((signal: LiveTouristSignal) => void)[] = [];
   private alertListeners: ((alert: { title: string; message: string; type: string }) => void)[] = [];
+  private newsListeners: ((payload: any) => void)[] = [];
 
   private simulationInterval: any = null;
 
@@ -42,6 +43,10 @@ class SignalRService {
 
       this.connection.on('SystemAlert', (alert: { title: string; message: string; type: string }) => {
         this.alertListeners.forEach((cb) => cb(alert));
+      });
+
+      this.connection.on('NewsUpdated', (payload: any) => {
+        this.newsListeners.forEach((cb) => cb(payload));
       });
 
       this.connection
@@ -96,6 +101,13 @@ class SignalRService {
     this.alertListeners.push(callback);
     return () => {
       this.alertListeners = this.alertListeners.filter((cb) => cb !== callback);
+    };
+  }
+
+  public onNewsUpdated(callback: (payload: any) => void) {
+    this.newsListeners.push(callback);
+    return () => {
+      this.newsListeners = this.newsListeners.filter((cb) => cb !== callback);
     };
   }
 
