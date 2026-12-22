@@ -214,6 +214,16 @@ export const ScanPlacePage: React.FC<ScanPlacePageProps> = ({ onNavigatePlace })
     setCameraActive(false);
   };
 
+  // Ensure stream is ALWAYS attached to <video> whenever cameraActive toggles on
+  useEffect(() => {
+    if (cameraActive && videoRef.current && streamRef.current) {
+      if (videoRef.current.srcObject !== streamRef.current) {
+        videoRef.current.srcObject = streamRef.current;
+      }
+      void videoRef.current.play().catch(() => {});
+    }
+  }, [cameraActive]);
+
   useEffect(() => {
     startCamera();
     return () => {
@@ -388,21 +398,32 @@ export const ScanPlacePage: React.FC<ScanPlacePageProps> = ({ onNavigatePlace })
           boxShadow: '0 20px 60px rgba(0,0,0,0.6)'
         }}
       >
-        {/* Active Camera Video Stream */}
-        {cameraActive ? (
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-          />
-        ) : (
-          <div style={{ textAlign: 'center', padding: '30px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+        {/* Always-mounted Video Stream so videoRef.current is NEVER null */}
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            opacity: cameraActive ? 1 : 0,
+            pointerEvents: cameraActive ? 'auto' : 'none',
+            transition: 'opacity 0.25s ease'
+          }}
+        />
+
+        {!cameraActive && (
+          <div style={{ position: 'relative', zIndex: 2, textAlign: 'center', padding: '30px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
             <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(0,168,150,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-turquoise)' }}>
               <Camera size={32} />
             </div>
-            <h3 style={{ color: '#fff', fontSize: '18px', fontWeight: 700 }}>Kamera Ulanmoqda…</h3>
+            <h3 style={{ color: '#fff', fontSize: '18px', fontWeight: 700 }}>
+              {cameraError ? 'Kamera ochilmadi' : 'Kamera Ulanmoqda…'}
+            </h3>
             <p style={{ color: 'var(--text-secondary)', fontSize: '13px', maxWidth: '420px' }}>
               {cameraError || "Kamerangizni ishga tushirish uchun ruxsat bering."}
             </p>
