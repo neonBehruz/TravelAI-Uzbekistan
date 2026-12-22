@@ -160,23 +160,49 @@ export const ScanPlacePage: React.FC<ScanPlacePageProps> = ({ onNavigatePlace })
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  // Initialize camera stream
+  // Initialize camera stream (rear camera on phones, automatic fallback to default webcam on laptops/desktops)
   const startCamera = async () => {
     stopCameraStream();
     setCameraError('');
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCameraActive(false);
+      setCameraError('Brauzeringiz kamerani qo‘llab-quvvatlamaydi yoki sayt HTTPS orqali ochilmagan. Rasm yuklash tugmasidan foydalanishingiz mumkin.');
+      return;
+    }
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+      } catch {
+        // Fallback for laptops/desktops without a rear-facing camera
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false
+        });
+      }
+
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
       }
       setCameraActive(true);
     } catch (err: any) {
       console.warn('Camera stream error:', err);
       setCameraActive(false);
-      setCameraError('Kameraga ulanib bo‘lmadi yoki ruxsat berilmadi. Iltimos, brauzerda kameraga ruxsat bering.');
+      const errName = err?.name || '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setCameraError('Kameraga ruxsat berilmadi. Brauzer manzil satridagi qulf/kamera belgisini bosib, ruxsat bering va qayta urining.');
+      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        setCameraError('Qurilmada kamera topilmadi. Pastdagi rasm yuklash tugmasidan foydalanishingiz mumkin.');
+      } else {
+        setCameraError('Kameraga ulanib bo‘lmadi. Boshqa ilova kameradan foydalanmayotganini tekshiring va qayta urining.');
+      }
     }
   };
 
