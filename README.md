@@ -1,113 +1,60 @@
 # 🌍 SAFAR AI
+
 > **“Your AI Guide. Your Language. Your Journey.”**
 
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![React 19](https://img.shields.io/badge/React-19.0-61DAFB?logo=react&logoColor=black)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+**Live Website:** https://travelai-uzbekistan.vercel.app
 
-**SAFAR AI** is an AI-powered smart tourism platform engineered to transform how international and local tourists discover Uzbekistan. Launching with a deep MVP in **Samarkand**, SAFAR AI unites generative itinerary planning, real-time GPS smart maps, 24/7 conversational audio guides, camera vision landmark recognition, 10-language voice translation, and smart budget analytics into a single cohesive platform.
+**SAFAR AI** is a smart tourism platform designed to help international and local travelers explore **Uzbekistan** comfortably and confidently across all 14 regions — combining personalized trip planning, live weather, real-time currency conversion, train schedules, national cuisine guides, hotel booking, voice translation, and camera landmark scanning in one modern web app.
 
 ---
 
-## 🌟 Core Features
+## ✨ How SAFAR AI Helps Travelers
 
-- 🤖 **AI Trip Planner**: Generates personalized, day-by-day itineraries based on duration, budget in UZS/USD, travel style (Relaxed, Balanced, Fast-Paced), and interests (History, Gastronomy, Crafts, Photography).
-- 📍 **GPS Nearby Radar**: Real-time geolocation geofence displaying nearby historical madrasahs, tea houses, and photo spots with walking transit estimates.
-- 🗺️ **Interactive Smart Map**: Leaflet map with custom turquoise & gold landmark pins, user GPS location, and multi-modal route calculations (Walking, Taxi, Car).
-- 🏛️ **24/7 AI Tour Guide**: Conversational guide answering questions about Timurid history, architecture, and food in the user's native language with natural speech synthesis.
-- 📷 **AI Vision Landmark Scanner**: Uses your phone camera to identify historical buildings (e.g. Sher-Dor Madrasah, Gur-e-Amir) and immediately triggers narrated audio guides.
-- 🎙️ **10-Language Voice Translator**: Real-time two-way voice translation between English, Uzbek, Russian, Turkish, German, French, Spanish, Chinese, Japanese, and Korean.
-- 💰 **Smart Budget Planner**: Real-time itemized tracking across tickets, food/plov, taxis, and buffer contingencies.
-- 🛡️ **Executive Admin Dashboard**: Real-time analytics, user growth charts, tourist country demographics, popular landmark rankings, and subsystem health monitoring.
+- **Custom Trip Planning** — Build day-by-day Uzbekistan itineraries in your own currency (`USD`, `EUR`, `GBP`, `RUB`, `TRY`, `CNY`, `KZT`, `UZS`) with automatic live conversion to UZS.
+- **Interactive Smart Map** — Discover historical monuments, mosques, tea houses, and routes with GPS location support.
+- **Live Local Weather** — Automatically displays real-time temperature, humidity, wind, UV index, 7-day forecast, and clothing advice strictly for your current city or GPS location.
+- **Live Currency Converter (74 Currencies)** — Real-time official Central Bank of Uzbekistan (`cbu.uz`) exchange rates with instant search and quick-select options.
+- **National Cuisine Guide** — Browse traditional Uzbek dishes by region with prices, ingredients, preparation details, restaurant addresses, phone numbers, and dedicated detail pages.
+- **Hotels & International Card Wallet** — Browse boutique and luxury hotels across Uzbekistan with masked **Visa & Mastercard** payment support (strict BIN, Luhn, and expiry validation; full card numbers and CVV are never stored).
+- **Afrosiyob & Electric Trains** — Simple, tourist-friendly schedule and ticket lookup for high-speed bullet trains and regional electric trains.
+- **AI Camera Landmark Scanner** — Identify landmarks using your phone's rear camera or laptop webcam, with instant photo upload fallback.
+- **Voice Translator & Emergency SOS** — Quick voice translation and direct emergency contact numbers & embassies across Uzbekistan.
+- **Day & Night Mode** — Smooth switching between dark and light themes saved across sessions.
+- **Smart Offline Experience** — Animated offline screen automatically notifies users when connectivity drops and restores the app as soon as internet returns.
 
 ---
 
-## 🏗️ Technology Stack
+## 📱 Supported Devices
 
-| Component | Technology |
+SAFAR AI is fully responsive and optimized with safe-area support for:
+
+- **iPhone (all models)** — iPhone SE, mini, standard, Plus, Pro, and Pro Max (notch, Dynamic Island, and home indicator safe areas)
+- **Android Smartphones** — Standard and compact screen sizes
+- **Tablets & iPads** — Portrait and landscape layouts
+- **Laptops & Desktops** — Widescreen dashboard experience
+
+---
+
+## 🌐 Supported Languages (24 Languages)
+
+SAFAR AI supports **24 languages**:
+
+Uzbek (`uz`), English (`en`), Russian (`ru`), Turkish (`tr`), Tajik (`tg`), Persian (`fa`), Arabic (`ar`), Kazakh (`kk`), Kyrgyz (`ky`), Azerbaijani (`az`), Chinese (`zh`), Japanese (`ja`), Korean (`ko`), German (`de`), French (`fr`), Spanish (`es`), Italian (`it`), Portuguese (`pt`), Hindi (`hi`), Urdu (`ur`), Indonesian (`id`), Malay (`ms`), Polish (`pl`), and Dutch (`nl`).
+
+---
+
+## 🛠️ Technologies Used
+
+| Layer | Technologies |
 | :--- | :--- |
-| **Backend API** | ASP.NET Core Web API 10.0 (C# 13), Clean Architecture |
-| **Database** | PostgreSQL 18 with Entity Framework Core 10 + Npgsql (Auto-fallback to In-Memory DB) |
-| **Authentication** | JWT Bearer Tokens, BCrypt password hashing, Role-Based Access Control (`User`, `Admin`, `Business`) |
-| **AI System** | Pluggable Provider Architecture (`IAIService`, `IAITripPlannerService`, `IAIGuideService`, `IAITranslationService`, `IAIVisionService`) + Intelligent Knowledge Engine |
-| **Frontend** | React 19, TypeScript, Vite, Vanilla CSS Design System, Lucide Icons, Leaflet & React-Leaflet |
-| **Audio & Speech** | Web Speech API (Synthesis & Recognition) with dynamic waveform visualizers |
-| **Vision & Sensors**| Geolocation API, WebRTC camera video stream |
-
----
-
-## 🚀 Quick Setup & Run
-
-### 1. Backend (.NET 10)
-```bash
-# From workspace root:
-cd backend/SafarAi.Api
-dotnet run
-```
-The API is live at `http://localhost:5000` with Swagger UI at `http://localhost:5000/swagger`.
-
-### 2. Frontend (React 19 + TypeScript)
-```bash
-# From workspace root:
-cd frontend
-npm install
-npm run dev
-```
-The web application is live at `http://localhost:5173`.
-
-### Demo Credentials
-- **Admin**: `admin@safarai.uz` / `Admin123!`
-- **Tourist**: `tourist@safarai.com` / `Tourist123!` (or 1-click login on the auth screen)
-
----
-
-## 📁 Repository Structure
-
-```text
-TravelAI Uzbekistan/
-├── backend/
-│   ├── SafarAi.Api/             # Controllers, Swagger, Middlewares, Program.cs
-│   ├── SafarAi.Core/            # Entities, Enums, DTOs, Service Interfaces
-│   ├── SafarAi.Infrastructure/  # EF Core DbContext, PostgreSQL, JWT, DbInitializer (Seed data)
-│   └── SafarAi.Services/        # AI Engines, Map/GPS Service, Translations, Voice, Vision
-├── frontend/
-│   ├── src/
-│   │   ├── components/          # Sidebar, Header, MobileNav, LeafletMap, AudioPlayerBar
-│   │   ├── context/             # Auth, Language, Location, AudioGuide
-│   │   ├── i18n/                # 10 Languages Translations
-│   │   ├── pages/               # 16+ Startup Screens (Landing, Map, Planner, Vision, Guide, etc.)
-│   │   ├── services/            # API client with offline resiliency
-│   │   ├── styles/              # Design system & Glassmorphic variables
-│   │   └── types/               # TypeScript models matching backend DTOs
-├── database/
-│   └── schema.sql               # Normalized PostgreSQL DDL Schema
-├── docs/
-│   ├── ARCHITECTURE.md          # Architectural diagrams & design decisions
-│   ├── API.md                   # Complete REST API specification
-│   ├── DATABASE.md              # Relational models & ER diagrams
-│   ├── AI.md                    # AI engine & multimodal provider patterns
-│   └── DEPLOYMENT.md            # Production deployment instructions
-├── .env.example                 # Environment configuration template
-├── .gitignore                   # Git ignore rules
-└── README.md
-```
-
----
-
-## 🏆 Startup Demo Workflow
-
-1. **Open SAFAR AI**: Choose your native language from 10 supported options (e.g. English 🇬🇧 or German 🇩🇪).
-2. **GPS Detection**: App identifies your coordinates in Samarkand near Registan Square.
-3. **Plan Trip**: Open the AI Trip Planner wizard, select 2 days + 1,000,000 UZS budget + History interests -> Generates an itemized day-by-day itinerary with budget charts.
-4. **Smart Map & GPS Route**: Open the itinerary on the Smart Map to view pedestrian and taxi travel times.
-5. **AI Audio Guide**: Tap “Listen to AI Guide” on Registan or Gur-e-Amir to hear natural voice narration.
-6. **AI Vision Scan**: Open the Camera scanner to instantly recognize landmarks and reveal architectural secrets.
-7. **Voice Translator**: Speak in English or German -> Instant translation to Uzbek with phonetic audio pronunciation.
-8. **Admin Panel**: Sign in as admin to monitor platform traffic, tourist origins, and popular landmarks.
+| **Frontend** | React 19, TypeScript, Vite, CSS Design System (Dark & Light themes), Lucide Icons, Leaflet |
+| **Backend API** | ASP.NET Core 10, SignalR, Entity Framework Core |
+| **Database** | PostgreSQL |
+| **Live Data** | Central Bank of Uzbekistan (`cbu.uz`), Open-Meteo Weather API, Live RSS News Serverless API |
+| **Hosting** | Vercel |
 
 ---
 
 ## 📜 License
-Licensed under the [MIT License](LICENSE).
+
+Licensed under the **MIT License**.
